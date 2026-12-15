@@ -2,10 +2,12 @@
 #include "DEV_Config.h"
 #include "LCD_1in3.h"
 #include "GUI_Paint.h"
+#include "monitor.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include "pico/stdlib.h"
+#include "pico/time.h"
 
 /*
  * Face proportions ported from StackChan (320x240) to our 240x240 LCD.
@@ -13,10 +15,13 @@
  * Origin: display center (120, 120)
  */
 
-/* Buttons */
-#define BTN_A   15   /* KEY_A  — talking      */
-#define BTN_B   17   /* KEY_B  — shy / love   */
-#define BTN_X   19   /* KEY_X  — happy / scroll */
+/* Buttons (active low, internal pull-up) */
+#define BTN_A     15   /* KEY_A — toggle display mode (eyes <-> monitor) */
+#define BTN_B     17   /* KEY_B — eyes mode: shy / love                  */
+#define BTN_X     19   /* KEY_X — eyes mode: happy                       */
+#define BTN_Y     21   /* KEY_Y — eyes mode: talk                        */
+#define JOY_LEFT  16   /* monitor mode: previous page                    */
+#define JOY_RIGHT 20   /* monitor mode: next page                        */
 
 /* Eyes: StackChan offset (±70, -16) scaled × 0.75 */
 #define EYE_LEFT_X      68
@@ -67,17 +72,26 @@
 #define LOVE_BLINKS            3
 #define HAPPY_DURATION_MS   8000
 #define LOOP_DELAY_MS         16
+#define STATS_STALE_MS     10000   /* no STATS for this long => "NO SIGNAL" */
 
 typedef enum { STATE_IDLE, STATE_TALKING, STATE_LOVE, STATE_HAPPY } AppState;
+typedef enum { MODE_EYES, MODE_MONITOR } DisplayMode;
 
 static UWORD *g_img;
 static char g_talk_text[256]  = "Hello world";
 static char g_happy_text[256] = "Hello! I am your AI assistant. Nice to meet you today!";
 
 /* Serial command state — shared between parser and main loop */
-typedef enum { CMD_NONE, CMD_TALK, CMD_LOVE, CMD_HAPPY, CMD_IDLE } PendingCmd;
+typedef enum {
+    CMD_NONE, CMD_TALK, CMD_LOVE, CMD_HAPPY, CMD_IDLE,
+    CMD_MODE_EYES, CMD_MODE_MONITOR, CMD_PAGE
+} PendingCmd;
 static volatile PendingCmd g_pending_cmd = CMD_NONE;
 static char g_pending_arg[256] = {0};
+
+/* Monitor data bookkeeping (written by poll_serial, read by main loop) */
+static uint32_t g_last_stats_ms = 0;
+static int      g_stats_dirty   = 0;
 
 /* ------------------------------------------------------------------ */
 /* Integer sqrt (Babylonian)                                           */
@@ -316,6 +330,10 @@ static void redraw_happy(int scroll_off) {
 /*   LOVE          – shy/love animation                               */
 /*   HAPPY <text>  – happy animation with scrolling text              */
 /*   IDLE          – return to idle                                   */
+/*   MODE EYES|MONITOR – switch display mode                          */
+/*   PAGE <n>      – select monitor page                              */
+/*   STATS <cpu%> <mem%> <disk%> <tempC> <fanRPM> <uptime_s>          */
+/*                 – server metrics (-1 = not available)              */
 /* ------------------------------------------------------------------ */
 static void poll_serial(void) {
     static char buf[258];
@@ -338,6 +356,23 @@ static void poll_serial(void) {
                 g_pending_cmd = CMD_HAPPY;
             } else if (strcmp(buf, "IDLE") == 0) {
                 g_pending_cmd = CMD_IDLE;
+            } else if (strcmp(buf, "MODE EYES") == 0) {
+                g_pending_cmd = CMD_MODE_EYES;
+            } else if (strcmp(buf, "MODE MONITOR") == 0) {
+                g_pending_cmd = CMD_MODE_MONITOR;
+            } else if (strncmp(buf, "PAGE ", 5) == 0) {
+                strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
+                g_pending_cmd = CMD_PAGE;
+            } else if (strncmp(buf, "STATS ", 6) == 0) {
+                MonStats st;
+                unsigned up = 0;
+                if (sscanf(buf + 6, "%d %d %d %d %d %u",
+                           &st.cpu, &st.mem, &st.disk, &st.temp, &st.fan, &up) >= 5) {
+                    st.uptime = up;
+                    monitor_push(&st);
+                    g_last_stats_ms = to_ms_since_boot(get_absolute_time());
+                    g_stats_dirty = 1;
+                }
             }
         } else if (len < (int)(sizeof(buf) - 2)) {
             buf[len++] = (char)c;
@@ -364,11 +399,19 @@ void app_run(void) {
     DEV_KEY_Config(BTN_A);
     DEV_KEY_Config(BTN_B);
     DEV_KEY_Config(BTN_X);
+    DEV_KEY_Config(BTN_Y);
+    DEV_KEY_Config(JOY_LEFT);
+    DEV_KEY_Config(JOY_RIGHT);
 
     draw_eyes_open();
     draw_mouth_closed();
     LCD_1IN3_Display(g_img);
     printf("READY\n");
+
+    DisplayMode mode     = MODE_EYES;
+    int mon_page         = 0;
+    int mon_stale        = 0;
+    int mon_redraw       = 0;
 
     AppState state       = STATE_IDLE;
     int idle_ms          = 0;
@@ -384,23 +427,67 @@ void app_run(void) {
     int happy_ms         = 0;
     int happy_scroll_off = 0;
 
-    while (1) {
-        if (state == STATE_IDLE) {
+    /* Previous button levels for edge detection (1 = released) */
+    int prev_a = 1, prev_b = 1, prev_x = 1, prev_y = 1, prev_l = 1, prev_r = 1;
 
-            if (DEV_Digital_Read(BTN_A) == 0) {
+    while (1) {
+        /* ---- Button edges (press = falling edge) ---- */
+        int lv_a = DEV_Digital_Read(BTN_A),     lv_b = DEV_Digital_Read(BTN_B);
+        int lv_x = DEV_Digital_Read(BTN_X),     lv_y = DEV_Digital_Read(BTN_Y);
+        int lv_l = DEV_Digital_Read(JOY_LEFT),  lv_r = DEV_Digital_Read(JOY_RIGHT);
+        int ev_a = prev_a && !lv_a, ev_b = prev_b && !lv_b;
+        int ev_x = prev_x && !lv_x, ev_y = prev_y && !lv_y;
+        int ev_l = prev_l && !lv_l, ev_r = prev_r && !lv_r;
+        prev_a = lv_a; prev_b = lv_b; prev_x = lv_x; prev_y = lv_y;
+        prev_l = lv_l; prev_r = lv_r;
+
+        /* ---- Mode toggle (A) ---- */
+        if (ev_a) {
+            if (mode == MODE_EYES) {
+                mode = MODE_MONITOR;
+                mon_redraw = 1;
+            } else {
+                mode = MODE_EYES;
+                state = STATE_IDLE;
+                blinking = idle_ms = 0;
+                redraw_idle(1);
+            }
+            ev_b = ev_x = ev_y = 0;
+        }
+
+        if (mode == MODE_MONITOR) {
+
+            if (ev_r) { mon_page = (mon_page + 1) % MONITOR_PAGES; mon_redraw = 1; }
+            if (ev_l) { mon_page = (mon_page + MONITOR_PAGES - 1) % MONITOR_PAGES; mon_redraw = 1; }
+
+            int stale = monitor_has_data() &&
+                        (to_ms_since_boot(get_absolute_time()) - g_last_stats_ms) > STATS_STALE_MS;
+            if (stale != mon_stale) { mon_stale = stale; mon_redraw = 1; }
+
+            if (g_stats_dirty) { g_stats_dirty = 0; mon_redraw = 1; }
+
+            if (mon_redraw) {
+                mon_redraw = 0;
+                monitor_draw(mon_page, mon_stale);
+                LCD_1IN3_Display(g_img);
+            }
+
+        } else if (state == STATE_IDLE) {
+
+            if (ev_y) {
                 state = STATE_TALKING;
                 talk_phase_ms = 0; talk_open = 1; talk_count = 0;
                 scroll_off = 0;
                 blinking = idle_ms = 0;
                 redraw_talk(1, 0);
 
-            } else if (DEV_Digital_Read(BTN_B) == 0) {
+            } else if (ev_b) {
                 state = STATE_LOVE;
                 love_phase_ms = 0; love_hearts_on = 1; love_blink_count = 0;
                 blinking = idle_ms = 0;
                 redraw_love(1);
 
-            } else if (DEV_Digital_Read(BTN_X) == 0) {
+            } else if (ev_x) {
                 state = STATE_HAPPY;
                 happy_ms = 0; happy_scroll_off = 0;
                 blinking = idle_ms = 0;
@@ -488,7 +575,20 @@ void app_run(void) {
             PendingCmd cmd = g_pending_cmd;
             g_pending_cmd = CMD_NONE;
 
-            if (cmd == CMD_TALK) {
+            if (cmd == CMD_MODE_MONITOR) {
+                mode = MODE_MONITOR;
+                mon_redraw = 1;
+            } else if (cmd == CMD_PAGE) {
+                int n = atoi(g_pending_arg);
+                if (n >= 0 && n < MONITOR_PAGES) { mon_page = n; mon_redraw = 1; }
+            } else if (cmd == CMD_MODE_EYES) {
+                mode = MODE_EYES;
+                state = STATE_IDLE;
+                blinking = idle_ms = 0;
+                redraw_idle(1);
+            } else if (mode == MODE_MONITOR) {
+                /* Face animations are ignored while the monitor is shown. */
+            } else if (cmd == CMD_TALK) {
                 strncpy(g_talk_text, g_pending_arg, sizeof(g_talk_text) - 1);
                 state = STATE_TALKING;
                 talk_phase_ms = 0; talk_open = 1; talk_count = 0; scroll_off = 0;

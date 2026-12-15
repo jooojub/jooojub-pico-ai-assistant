@@ -24,6 +24,7 @@ include_directories(./lib/Fonts)
 add_executable(main
     main.c
     src/app.c
+    src/monitor.c
 )
 
 pico_enable_stdio_usb(main 1)

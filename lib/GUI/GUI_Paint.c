@@ -252,8 +252,10 @@ void Paint_Clear(UWORD Color)
     {
         for (UWORD Y = 0; Y < Paint.HeightByte; Y++)
         {
-            for (UWORD X = 0; X < Paint.WidthByte; X++)
-            { // 8 pixel =  1 byte
+            /* WidthByte is already width*2 here; iterate pixels, not bytes,
+             * otherwise the clear writes 2x past the end of the framebuffer. */
+            for (UWORD X = 0; X < Paint.WidthMemory; X++)
+            {
                 UDOUBLE Addr = X * 2 + Y * Paint.WidthByte;
                 Paint.Image[Addr] = 0xff & (Color >> 8);
                 Paint.Image[Addr + 1] = 0xff & Color;
