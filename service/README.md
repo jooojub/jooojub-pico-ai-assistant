@@ -26,8 +26,9 @@ docker compose build
 # Linux (default: /dev/ttyACM0)
 docker compose up
 
-# Override serial port (e.g. Mac)
-PICO_PORT=/dev/tty.usbmodem101 docker compose up
+# Override serial port if your device path differs
+PICO_PORT=/dev/ttyACM0 docker compose up       # Linux ACM device
+PICO_PORT=/dev/tty.usbmodem101 docker compose up  # Mac
 
 # Run in background
 docker compose up -d
@@ -44,6 +45,33 @@ docker compose down
 ```bash
 docker compose logs -f
 ```
+
+## Testing with curl
+
+Service가 실행 중일 때 아래 커맨드로 각 기능을 테스트할 수 있다.
+
+```bash
+# 서비스 및 Pico 연결 상태 확인
+curl http://localhost:8000/health
+
+# 말하기 애니메이션 (말풍선 텍스트 지정)
+curl -X POST http://localhost:8000/talk \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Hello world"}'
+
+# 부끄러운/사랑 표정 (하트 + 볼터치)
+curl -X POST http://localhost:8000/love
+
+# 행복 표정 + 말풍선 스크롤 텍스트
+curl -X POST http://localhost:8000/happy \
+  -H "Content-Type: application/json" \
+  -d '{"text": "I am your AI assistant. Nice to meet you!"}'
+
+# 대기 화면으로 복귀
+curl -X POST http://localhost:8000/idle
+```
+
+브라우저에서 `http://localhost:8000/docs` 를 열면 Swagger UI로 대화형 테스트도 가능하다.
 
 ## Running without Docker
 

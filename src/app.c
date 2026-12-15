@@ -339,7 +339,6 @@ static void poll_serial(void) {
             } else if (strcmp(buf, "IDLE") == 0) {
                 g_pending_cmd = CMD_IDLE;
             }
-            printf("OK\n");
         } else if (len < (int)(sizeof(buf) - 2)) {
             buf[len++] = (char)c;
         }
@@ -459,20 +458,27 @@ void app_run(void) {
 
         } else { /* STATE_HAPPY */
 
-            happy_ms += LOOP_DELAY_MS;
-
             int h_text_w = (int)strlen(g_happy_text) * (int)Font16.Width;
             int h_vis_w  = BUBBLE_X2 - BUBBLE_X1 - 10;
             if (h_text_w > h_vis_w) {
                 happy_scroll_off += 4;
-                if (happy_scroll_off > h_text_w) happy_scroll_off = 0;
-            }
-            if (happy_ms >= HAPPY_DURATION_MS) {
-                state = STATE_IDLE;
-                happy_scroll_off = 0;
-                redraw_idle(1);
+                if (happy_scroll_off >= h_text_w) {
+                    state = STATE_IDLE;
+                    happy_scroll_off = 0;
+                    redraw_idle(1);
+                } else {
+                    redraw_happy(happy_scroll_off);
+                }
             } else {
-                redraw_happy(happy_scroll_off);
+                /* Short text fits in bubble — show briefly then idle */
+                happy_ms += LOOP_DELAY_MS;
+                if (happy_ms >= HAPPY_DURATION_MS) {
+                    state = STATE_IDLE;
+                    happy_scroll_off = 0;
+                    redraw_idle(1);
+                } else {
+                    redraw_happy(happy_scroll_off);
+                }
             }
         }
 
