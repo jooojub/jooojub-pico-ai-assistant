@@ -1,16 +1,28 @@
 services:
   pico-service:
     build: .
+    container_name: pico-agent
+    restart: unless-stopped
     ports:
-      - "8000:8000"
+      # The API has no authentication yet: keep it on localhost unless you
+      # put it behind a trusted network (API_BIND=0.0.0.0).
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
     devices:
-      # USB serial port of the Pico (Linux: /dev/ttyACM0, Mac: /dev/tty.usbmodem*)
-      - "${PICO_PORT:-/dev/ttyACM0}:/dev/ttyACM0"
+      # Stable name created by deploy/99-pico-assistant.rules (see README).
+      # Override for a raw device:  PICO_PORT=/dev/ttyACM0 docker compose up
+      - "${PICO_PORT:-/dev/pico-assistant}:/dev/pico"
     volumes:
-      # Read-only /proc mount so psutil can report host CPU/memory usage
+      # Host CPU / memory / uptime for psutil
       - /proc:/host/proc:ro
+      # Host root filesystem (read-only) so DISK_PATH reports the host disk,
+      # not the container's overlay
+      - /:/hostfs:ro,rslave
     environment:
-      - PICO_SERIAL_PORT=/dev/ttyACM0
+      - PICO_SERIAL_PORT=/dev/pico
       - API_HOST=0.0.0.0
       - API_PORT=8000
-    restart: unless-stopped
+      - HOST_PROC=/host/proc
+      - DISK_PATH=${DISK_PATH:-/hostfs}
+      - STATS_INTERVAL=${STATS_INTERVAL:-2}
+      # eyes | monitor — applied whenever the Pico (re)connects. Empty = leave as is.
+      - PICO_DEFAULT_MODE=${PICO_DEFAULT_MODE:-}

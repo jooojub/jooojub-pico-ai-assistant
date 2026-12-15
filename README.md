@@ -1,6 +1,15 @@
 # pico-ai-assistant
 
-An AI assistant project based on the Raspberry Pi Pico (RP2040) with a 1.3-inch LCD display.
+A desk companion for your server, based on the Raspberry Pi Pico (RP2040) with a 1.3-inch LCD.
+Plugged into the server by USB (power + data), it shows live CPU / memory / disk / temperature /
+fan graphs, or just a pair of friendly eyes.
+
+- **Firmware** (`src/`, this directory): eyes face and server monitor screens.
+- **Agent** (`service/`): runs on the server, collects metrics and pushes them to the Pico.
+  See [service/README.md](service/README.md) for Docker setup, protocol and API.
+
+Controls: **A** toggles eyes ⇄ monitor, joystick **left/right** changes monitor page,
+**B / X / Y** play love / happy / talk animations in eyes mode.
 
 ## Requirements
 
@@ -57,6 +66,10 @@ make clean
 ```
 .
 ├── main.c                  # Application entry point
+├── src/
+│   ├── app.c               # Eyes face, buttons, serial commands, main loop
+│   └── monitor.c           # Server monitor screens (bars, graphs)
+├── service/                # Host agent (Python / Docker), see service/README.md
 ├── CMakeLists.txt
 ├── Makefile
 ├── pico_sdk_import.cmake

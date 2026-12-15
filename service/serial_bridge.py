@@ -6,22 +6,31 @@ Protocol (text, newline-terminated):
                 LOVE
                 HAPPY <text>
                 IDLE
+                MODE EYES | MODE MONITOR
+                PAGE <n>
+                STATS <cpu%> <mem%> <disk%> <tempC> <fanRPM> <uptime_s>
+                      (-1 = value not available)
   Pico → Host:  READY   (on startup)
-                OK      (after each command)
+
+The bridge survives unplugging: any I/O error drops the connection, and the
+caller (see agent.py) simply calls connect() again later.
 """
 
 import threading
-import time
+from typing import Callable, Optional
+
 import serial
 import serial.tools.list_ports
-from typing import Callable, Optional
+
+PICO_VID = 0x2E8A  # Raspberry Pi
 
 
 def find_pico_port() -> Optional[str]:
-    """Return the first serial port that looks like a Pico CDC device."""
+    """Return the first serial port that belongs to a Raspberry Pi Pico."""
     for port in serial.tools.list_ports.comports():
-        desc = (port.description or "").lower()
-        if "pico" in desc or "2e8a" in port.hwid.lower():
+        if port.vid == PICO_VID:
+            return port.device
+        if "pico" in (port.description or "").lower():
             return port.device
     return None
 
@@ -32,50 +41,64 @@ class SerialBridge:
         self._baudrate = baudrate
         self._serial: Optional[serial.Serial] = None
         self._lock = threading.Lock()
-        self._running = False
-        self._reader_thread: Optional[threading.Thread] = None
         self._on_message: Optional[Callable[[str], None]] = None
+        self._last_open_error: Optional[str] = None  # avoid log spam while retrying
 
     def set_message_handler(self, handler: Callable[[str], None]) -> None:
         """Register a callback invoked for every line received from the Pico."""
         self._on_message = handler
 
+    @property
+    def is_connected(self) -> bool:
+        ser = self._serial
+        return ser is not None and ser.is_open
+
     def connect(self) -> bool:
-        port = self._port or find_pico_port()
-        if port is None:
-            print("[serial] No Pico port found.")
-            return False
-        try:
-            self._serial = serial.Serial(port, self._baudrate, timeout=1)
-            self._running = True
-            self._reader_thread = threading.Thread(
-                target=self._read_loop, daemon=True
-            )
-            self._reader_thread.start()
-            print(f"[serial] Connected on {port}")
-            return True
-        except serial.SerialException as e:
-            print(f"[serial] Failed to connect: {e}")
-            return False
+        """Open the port (no-op if already open). Returns True when connected."""
+        with self._lock:
+            if self.is_connected:
+                return True
+            port = self._port or find_pico_port()
+            if port is None:
+                return False
+            try:
+                ser = serial.Serial(port, self._baudrate, timeout=1)
+            except (serial.SerialException, OSError) as e:
+                msg = f"Failed to open {port}: {e}"
+                if msg != self._last_open_error:
+                    print(f"[serial] {msg}")
+                    self._last_open_error = msg
+                return False
+            self._last_open_error = None
+            self._serial = ser
+        threading.Thread(target=self._read_loop, args=(ser,), daemon=True).start()
+        print(f"[serial] Connected on {port}")
+        return True
 
     def disconnect(self) -> None:
-        self._running = False
-        if self._serial and self._serial.is_open:
-            self._serial.close()
-        print("[serial] Disconnected.")
+        with self._lock:
+            ser, self._serial = self._serial, None
+        if ser is not None:
+            try:
+                ser.close()
+            except (serial.SerialException, OSError):
+                pass
+            print("[serial] Disconnected.")
 
     def send(self, command: str) -> bool:
         """Send a newline-terminated command to the Pico."""
-        if not self._serial or not self._serial.is_open:
-            print("[serial] Not connected.")
-            return False
-        line = command.strip() + "\n"
+        line = (command.replace("\r", " ").replace("\n", " ").strip() + "\n").encode()
         with self._lock:
+            ser = self._serial
+            if ser is None or not ser.is_open:
+                return False
             try:
-                self._serial.write(line.encode())
+                ser.write(line)
+                ser.flush()
                 return True
-            except serial.SerialException as e:
+            except (serial.SerialException, OSError) as e:
                 print(f"[serial] Write error: {e}")
+                self._drop_locked(ser)
                 return False
 
     # ------------------------------------------------------------------
@@ -94,19 +117,44 @@ class SerialBridge:
     def cmd_idle(self) -> bool:
         return self.send("IDLE")
 
+    def cmd_mode(self, mode: str) -> bool:
+        return self.send(f"MODE {mode.upper()}")
+
+    def cmd_page(self, page: int) -> bool:
+        return self.send(f"PAGE {int(page)}")
+
+    def cmd_stats(self, cpu: int, mem: int, disk: int, temp: int, fan: int,
+                  uptime: int) -> bool:
+        return self.send(f"STATS {cpu} {mem} {disk} {temp} {fan} {uptime}")
+
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
 
-    def _read_loop(self) -> None:
-        while self._running:
+    def _drop_locked(self, ser: serial.Serial) -> None:
+        """Forget `ser` if it is still the active port. Caller holds the lock."""
+        if self._serial is ser:
+            self._serial = None
+        try:
+            ser.close()
+        except (serial.SerialException, OSError):
+            pass
+
+    def _read_loop(self, ser: serial.Serial) -> None:
+        while True:
             try:
-                if self._serial and self._serial.in_waiting:
-                    line = self._serial.readline().decode(errors="replace").strip()
-                    if line and self._on_message:
-                        self._on_message(line)
-                else:
-                    time.sleep(0.01)
-            except serial.SerialException:
+                raw = ser.readline()
+            except (serial.SerialException, OSError, TypeError):
+                break
+            if not ser.is_open:
+                break
+            line = raw.decode(errors="replace").strip()
+            if line and self._on_message:
+                try:
+                    self._on_message(line)
+                except Exception as e:  # never let a handler kill the reader
+                    print(f"[serial] Message handler error: {e}")
+        with self._lock:
+            if self._serial is ser:
                 print("[serial] Connection lost.")
-                self._running = False
+                self._drop_locked(ser)

@@ -6,15 +6,18 @@ Run with:  uvicorn api:app --host 0.0.0.0 --port 8000
 """
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, Field
+from typing import Literal, Optional
 
+from agent import Agent
 from serial_bridge import SerialBridge
 
 app = FastAPI(title="Pico AI Assistant Service")
 
 # Shared bridge instance (initialised in main.py)
 bridge: Optional[SerialBridge] = None
+# Monitoring agent (initialised in main.py)
+agent: Optional[Agent] = None
 
 
 # ------------------------------------------------------------------
@@ -27,6 +30,12 @@ class TalkRequest(BaseModel):
 class HappyRequest(BaseModel):
     text: str
 
+class ModeRequest(BaseModel):
+    mode: Literal["eyes", "monitor"]
+
+class PageRequest(BaseModel):
+    page: int = Field(ge=0, le=2)
+
 
 # ------------------------------------------------------------------
 # Routes
@@ -34,8 +43,37 @@ class HappyRequest(BaseModel):
 
 @app.get("/health")
 def health():
-    connected = bridge is not None and bridge._serial is not None and bridge._serial.is_open
+    connected = bridge is not None and bridge.is_connected
     return {"status": "ok", "pico_connected": connected}
+
+
+@app.get("/stats")
+def stats():
+    """Latest server metrics collected by the agent."""
+    latest = agent.latest if agent else None
+    if latest is None:
+        raise HTTPException(503, "No stats collected yet")
+    return latest.as_dict()
+
+
+@app.post("/mode")
+def mode(req: ModeRequest):
+    """Switch the Pico display between the eyes face and the monitor."""
+    if not bridge:
+        raise HTTPException(503, "Bridge not initialised")
+    if not bridge.cmd_mode(req.mode):
+        raise HTTPException(503, "Failed to send command to Pico")
+    return {"sent": f"MODE {req.mode.upper()}"}
+
+
+@app.post("/page")
+def page(req: PageRequest):
+    """Select the monitor page (0 overview, 1 load graphs, 2 thermal)."""
+    if not bridge:
+        raise HTTPException(503, "Bridge not initialised")
+    if not bridge.cmd_page(req.page):
+        raise HTTPException(503, "Failed to send command to Pico")
+    return {"sent": f"PAGE {req.page}"}
 
 
 @app.post("/talk")

@@ -1,168 +1,136 @@
-# Pico AI Assistant — Host Service
+# Pico AI Assistant — Host Service (agent)
 
-Python service that bridges USB serial communication with the Pico board and exposes an HTTP API for the web framework.
-
-## Architecture
+Runs on your server. It reads server metrics, pushes them to the Pico over
+USB, and exposes a small HTTP API.
 
 ```
-Web Framework  →  HTTP API (FastAPI)  →  SerialBridge  →  Pico (USB)
+psutil ─▶ Collector ─▶ Agent ─▶ SerialBridge ══USB══▶ Pico (LCD)
+                         ▲            ▲
+                         └── FastAPI ─┘  /stats /mode /page /talk ...
 ```
 
-- **serial_bridge.py** — manages the USB serial connection to the Pico
-- **api.py** — FastAPI HTTP routes
-- **main.py** — entry point, wires bridge + API server
+| File | Role |
+|---|---|
+| `collector.py` | CPU, memory, disk, temperature, fan, uptime (psutil) |
+| `agent.py` | Loop: (re)connect to the Pico, collect, send `STATS` every `STATS_INTERVAL` s |
+| `serial_bridge.py` | USB serial link; survives unplug/replug |
+| `api.py` | HTTP API (FastAPI) |
+| `main.py` | Wires everything together |
+| `deploy/` | udev rule and systemd unit |
+| `tests/` | `python -m unittest discover -s tests -v` (uses a pty as a fake Pico) |
 
-## Docker
+## Quick start
 
-### Build
+### Option A — Docker (recommended)
+
+1. **Give the Pico a stable device name** (once, on the server):
+
+   ```bash
+   sudo cp deploy/99-pico-assistant.rules /etc/udev/rules.d/
+   sudo udevadm control --reload && sudo udevadm trigger
+   # re-plug the Pico, then check:
+   ls -l /dev/pico-assistant
+   ```
+
+2. **Start:**
+
+   ```bash
+   docker compose up -d --build
+   docker compose logs -f
+   ```
+
+   Without the udev rule, pass the raw device instead:
+   `PICO_PORT=/dev/ttyACM0 docker compose up -d`.
+   Check which one is the Pico with `ls -l /dev/serial/by-id/` — other USB
+   devices (phones, for example) also show up as `ttyACM*`.
+
+3. **Verify:** `curl localhost:8000/health` and `curl localhost:8000/stats`.
+
+Why the compose file mounts what it does:
+
+| Mount / env | Reason |
+|---|---|
+| `devices: /dev/pico-assistant` | the Pico's USB serial port |
+| `/proc:/host/proc:ro` + `HOST_PROC` | CPU / memory / uptime of the **host**, not the container |
+| `/:/hostfs:ro` + `DISK_PATH=/hostfs` | disk usage of the host root filesystem |
+| (nothing) | temperature and fan come from `/sys/class/hwmon`, readable in containers |
+
+The port is published on `127.0.0.1` only because the API has no
+authentication yet. Use `API_BIND=0.0.0.0` only on a trusted network.
+
+### Option B — directly on the host (systemd)
 
 ```bash
-docker compose build
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python main.py                    # auto-detects the Pico
 ```
 
-### Run
+To run it as a service, edit and install `deploy/pico-agent.service`.
+The user must be in the `dialout` group (or use the udev rule above).
 
-```bash
-# Linux (default: /dev/ttyACM0)
-docker compose up
+## Configuration
 
-# Override serial port if your device path differs
-PICO_PORT=/dev/ttyACM0 docker compose up       # Linux ACM device
-PICO_PORT=/dev/tty.usbmodem101 docker compose up  # Mac
+Flags win over environment variables.
 
-# Run in background
-docker compose up -d
-```
+| Env | Flag | Default | Meaning |
+|---|---|---|---|
+| `PICO_SERIAL_PORT` | `--port` | auto-detect (USB id `2e8a`) | serial device |
+| `STATS_INTERVAL` | `--interval` | `2` | seconds between pushes |
+| `PICO_DEFAULT_MODE` | `--default-mode` | none | `eyes` or `monitor`, applied whenever the Pico (re)connects |
+| `DISK_PATH` | — | `/` | filesystem to report |
+| `HOST_PROC` | — | — | alternate `/proc` (Docker) |
+| `API_HOST` / `API_PORT` | `--host` / `--api-port` | `0.0.0.0` / `8000` | HTTP listen address |
 
-### Stop
+If the server has no fan or temperature sensor, the screen shows `N/A`.
+Check what is available with
+`python -c "import psutil; print(psutil.sensors_temperatures(), psutil.sensors_fans())"`.
 
-```bash
-docker compose down
-```
+## Pico controls
 
-### Logs
+| Input | Action |
+|---|---|
+| **A** | toggle eyes ⇄ monitor |
+| joystick **left / right** | previous / next monitor page |
+| **B / X / Y** (eyes mode) | love / happy / talk demo animations |
 
-```bash
-docker compose logs -f
-```
+Monitor pages: **SERVER** (CPU/MEM/DISK bars, temp, fan), **LOAD** (CPU and
+memory history graphs, about 3.7 min at 2 s), **THERMAL** (temperature graph, fan,
+disk). If no `STATS` arrives for 10 s the header shows `NO SIGNAL`.
 
-## Testing with curl
+## Serial protocol (Host ↔ Pico)
 
-Service가 실행 중일 때 아래 커맨드로 각 기능을 테스트할 수 있다.
+Text lines ending in `\n`. `-1` means "not available".
 
-```bash
-# 서비스 및 Pico 연결 상태 확인
-curl http://localhost:8000/health
-
-# 말하기 애니메이션 (말풍선 텍스트 지정)
-curl -X POST http://localhost:8000/talk \
-  -H "Content-Type: application/json" \
-  -d '{"text": "Hello world"}'
-
-# 부끄러운/사랑 표정 (하트 + 볼터치)
-curl -X POST http://localhost:8000/love
-
-# 행복 표정 + 말풍선 스크롤 텍스트
-curl -X POST http://localhost:8000/happy \
-  -H "Content-Type: application/json" \
-  -d '{"text": "I am your AI assistant. Nice to meet you!"}'
-
-# 대기 화면으로 복귀
-curl -X POST http://localhost:8000/idle
-```
-
-브라우저에서 `http://localhost:8000/docs` 를 열면 Swagger UI로 대화형 테스트도 가능하다.
-
-## Running without Docker
-
-```bash
-pip install -r requirements.txt
-
-# Auto-detect Pico port
-python main.py
-
-# Specify port manually
-python main.py --port /dev/ttyACM0
-```
-
-## Serial Protocol (Pico ↔ Service)
-
-| Direction   | Message          | Meaning                          |
-|-------------|------------------|----------------------------------|
-| Pico → Host | `READY`          | Pico started up                  |
-| Pico → Host | `OK`             | Command acknowledged             |
-| Host → Pico | `TALK <text>`    | Trigger talking animation        |
-| Host → Pico | `LOVE`           | Trigger shy/love animation       |
-| Host → Pico | `HAPPY <text>`   | Trigger happy + scrolling text   |
-| Host → Pico | `IDLE`           | Return to idle face              |
+| Direction | Message | Meaning |
+|---|---|---|
+| Pico → Host | `READY` | Pico (re)booted; the agent re-sends mode and stats |
+| Host → Pico | `STATS <cpu%> <mem%> <disk%> <tempC> <fanRPM> <uptime_s>` | metrics |
+| Host → Pico | `MODE EYES` / `MODE MONITOR` | switch display mode |
+| Host → Pico | `PAGE <0-2>` | select monitor page |
+| Host → Pico | `TALK <text>` / `HAPPY <text>` / `LOVE` / `IDLE` | face animations (eyes mode only) |
 
 ## REST API
 
-Base URL: `http://localhost:8000`
+Base URL `http://localhost:8000` — interactive docs at `/docs`.
 
-Interactive docs: `http://localhost:8000/docs`
-
----
-
-### `GET /health`
-
-Check service and Pico connection status.
-
-**Response**
-```json
-{ "status": "ok", "pico_connected": true }
+```bash
+curl localhost:8000/health                      # {"status":"ok","pico_connected":true}
+curl localhost:8000/stats                       # latest metrics the agent collected
+curl -X POST localhost:8000/mode -H 'Content-Type: application/json' -d '{"mode":"monitor"}'
+curl -X POST localhost:8000/page -H 'Content-Type: application/json' -d '{"page":1}'
+curl -X POST localhost:8000/talk -H 'Content-Type: application/json' -d '{"text":"Hello"}'
+curl -X POST localhost:8000/happy -H 'Content-Type: application/json' -d '{"text":"Build finished"}'
+curl -X POST localhost:8000/love
+curl -X POST localhost:8000/idle
 ```
 
----
+| Endpoint | Body | Notes |
+|---|---|---|
+| `GET /health` | — | service + Pico connection |
+| `GET /stats` | — | `503` until the first sample |
+| `POST /mode` | `{"mode": "eyes"\|"monitor"}` | |
+| `POST /page` | `{"page": 0..2}` | |
+| `POST /talk`, `/happy` | `{"text": "..."}` | face animation; ignored while the monitor is shown |
+| `POST /love`, `/idle` | — | |
 
-### `POST /talk`
-
-Trigger the talking animation with a custom speech bubble.
-
-**Request**
-```json
-{ "text": "Hello! How can I help you?" }
-```
-
-**Response**
-```json
-{ "sent": "TALK Hello! How can I help you?" }
-```
-
----
-
-### `POST /love`
-
-Trigger the shy/love animation (blinking hearts + blush marks).
-
-**Response**
-```json
-{ "sent": "LOVE" }
-```
-
----
-
-### `POST /happy`
-
-Trigger the happy animation with scrolling text in the speech bubble.
-
-**Request**
-```json
-{ "text": "I am your AI assistant. Nice to meet you!" }
-```
-
-**Response**
-```json
-{ "sent": "HAPPY I am your AI assistant. Nice to meet you!" }
-```
-
----
-
-### `POST /idle`
-
-Return the face to the idle state.
-
-**Response**
-```json
-{ "sent": "IDLE" }
-```
+Commands return `503` if the Pico is not connected.

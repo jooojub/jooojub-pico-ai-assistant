@@ -1,0 +1,5 @@
+# Stable device name for the Pico: /dev/pico-assistant
+# Install:  sudo cp deploy/99-pico-assistant.rules /etc/udev/rules.d/
+#           sudo udevadm control --reload && sudo udevadm trigger
+# 2e8a = Raspberry Pi. Only the CDC serial interface becomes a tty.
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", SYMLINK+="pico-assistant", MODE="0660", GROUP="dialout"
