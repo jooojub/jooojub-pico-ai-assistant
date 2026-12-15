@@ -39,3 +39,11 @@ Makefile.cmake
 # OS
 .DS_Store
 Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Reference samples (external repos, not part of this project)
+sample/
