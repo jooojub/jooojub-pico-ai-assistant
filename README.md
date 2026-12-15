@@ -55,6 +55,24 @@ This will automatically:
 3. Copy `build/main.uf2` to the device
 4. Run `sync` and `umount`
 
+### 3b. Update without BOOTSEL
+
+After the first flash, the running firmware can be rebooted into the bootloader over USB,
+so later updates need no button:
+
+```bash
+make update          # build, flash via picotool, restart the agent container
+```
+
+One-time setup on the machine the Pico is plugged into:
+
+```bash
+sudo apt install libusb-1.0-0-dev          # picotool needs it, then:
+rm -rf build && make                       # rebuild so picotool has USB support
+sudo cp service/deploy/99-pico-assistant.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
+```
+
 ### 4. Clean
 
 ```bash

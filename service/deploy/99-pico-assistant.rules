@@ -3,3 +3,7 @@
 #           sudo udevadm control --reload && sudo udevadm trigger
 # 2e8a = Raspberry Pi. Only the CDC serial interface becomes a tty.
 SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", SYMLINK+="pico-assistant", MODE="0660", GROUP="dialout"
+
+# Let non-root users talk to the Pico over USB directly. picotool needs this to
+# reboot a running Pico into the bootloader and load new firmware (make update).
+SUBSYSTEM=="usb", ATTRS{idVendor}=="2e8a", MODE="0660", GROUP="plugdev", TAG+="uaccess"
