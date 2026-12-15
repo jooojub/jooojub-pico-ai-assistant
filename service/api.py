@@ -33,6 +33,9 @@ class HappyRequest(BaseModel):
 class ModeRequest(BaseModel):
     mode: Literal["eyes", "monitor"]
 
+class ThemeRequest(BaseModel):
+    theme: Literal["minimal", "gauge"]
+
 class PageRequest(BaseModel):
     page: int = Field(ge=0, le=2)
 
@@ -74,6 +77,16 @@ def page(req: PageRequest):
     if not bridge.cmd_page(req.page):
         raise HTTPException(503, "Failed to send command to Pico")
     return {"sent": f"PAGE {req.page}"}
+
+
+@app.post("/theme")
+def theme(req: ThemeRequest):
+    """Select the monitor look: minimal (big thin numbers) or gauge (ring dashboard)."""
+    if not bridge:
+        raise HTTPException(503, "Bridge not initialised")
+    if not bridge.cmd_theme(req.theme):
+        raise HTTPException(503, "Failed to send command to Pico")
+    return {"sent": f"THEME {req.theme.upper()}"}
 
 
 @app.post("/talk")

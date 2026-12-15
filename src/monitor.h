@@ -12,6 +12,7 @@
  */
 
 #define MONITOR_PAGES   3
+#define MONITOR_THEMES  2        /* 0 minimal, 1 gauge dashboard            */
 #define MONITOR_HIST    110      /* samples kept: 2 px each = 220 px graph  */
 #define MON_NA          (-1)     /* value not available on this server      */
 
@@ -29,6 +30,11 @@ void monitor_push(const MonStats *s);
 
 /* Has at least one sample ever been received? */
 int  monitor_has_data(void);
+
+/* Visual theme: 0 minimal, 1 gauge dashboard. */
+void monitor_set_theme(int theme);
+int  monitor_theme(void);
+int  monitor_theme_next(void);       /* cycle and return the new theme */
 
 /*
  * Draw one page into the current Paint image.

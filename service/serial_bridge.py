@@ -123,6 +123,9 @@ class SerialBridge:
     def cmd_page(self, page: int) -> bool:
         return self.send(f"PAGE {int(page)}")
 
+    def cmd_theme(self, theme: str) -> bool:
+        return self.send(f"THEME {theme.upper()}")
+
     def cmd_stats(self, cpu: int, mem: int, disk: int, temp: int, fan: int,
                   uptime: int) -> bool:
         return self.send(f"STATS {cpu} {mem} {disk} {temp} {fan} {uptime}")

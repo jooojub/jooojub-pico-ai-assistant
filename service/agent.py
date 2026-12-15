@@ -18,6 +18,7 @@ class Agent:
         collector: Collector,
         interval: float = 2.0,
         default_mode: Optional[str] = None,
+        default_theme: Optional[str] = None,
         reconnect_interval: float = 3.0,
         log: Callable[[str], None] = print,
     ):
@@ -25,6 +26,7 @@ class Agent:
         self._collector = collector
         self._interval = interval
         self._default_mode = default_mode        # "eyes" | "monitor" | None
+        self._default_theme = default_theme      # "minimal" | "gauge" | None
         self._reconnect_interval = reconnect_interval
         self._log = log
         self._stop = threading.Event()
@@ -57,6 +59,8 @@ class Agent:
 
     # -- internals -----------------------------------------------------
     def _sync_pico(self) -> None:
+        if self._default_theme:
+            self._bridge.cmd_theme(self._default_theme)
         if self._default_mode:
             self._bridge.cmd_mode(self._default_mode)
         stats = self.latest

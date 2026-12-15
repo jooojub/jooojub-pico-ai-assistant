@@ -26,3 +26,4 @@ services:
       - STATS_INTERVAL=${STATS_INTERVAL:-2}
       # eyes | monitor — applied whenever the Pico (re)connects. Empty = leave as is.
       - PICO_DEFAULT_MODE=${PICO_DEFAULT_MODE:-}
+      - PICO_DEFAULT_THEME=${PICO_DEFAULT_THEME:-}

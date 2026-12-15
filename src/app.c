@@ -5,6 +5,7 @@
 #include "monitor.h"
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
 #include "pico/stdlib.h"
 #include "pico/time.h"
@@ -17,7 +18,7 @@
 
 /* Buttons (active low, internal pull-up) */
 #define BTN_A     15   /* KEY_A — toggle display mode (eyes <-> monitor) */
-#define BTN_B     17   /* KEY_B — eyes mode: shy / love                  */
+#define BTN_B     17   /* KEY_B — eyes: shy / love; monitor: next theme  */
 #define BTN_X     19   /* KEY_X — eyes mode: happy                       */
 #define BTN_Y     21   /* KEY_Y — eyes mode: talk                        */
 #define JOY_LEFT  16   /* monitor mode: previous page                    */
@@ -84,7 +85,7 @@ static char g_happy_text[256] = "Hello! I am your AI assistant. Nice to meet you
 /* Serial command state — shared between parser and main loop */
 typedef enum {
     CMD_NONE, CMD_TALK, CMD_LOVE, CMD_HAPPY, CMD_IDLE,
-    CMD_MODE_EYES, CMD_MODE_MONITOR, CMD_PAGE
+    CMD_MODE_EYES, CMD_MODE_MONITOR, CMD_PAGE, CMD_THEME
 } PendingCmd;
 static volatile PendingCmd g_pending_cmd = CMD_NONE;
 static char g_pending_arg[256] = {0};
@@ -332,6 +333,7 @@ static void redraw_happy(int scroll_off) {
 /*   IDLE          – return to idle                                   */
 /*   MODE EYES|MONITOR – switch display mode                          */
 /*   PAGE <n>      – select monitor page                              */
+/*   THEME MINIMAL|GAUGE – select monitor theme                         */
 /*   STATS <cpu%> <mem%> <disk%> <tempC> <fanRPM> <uptime_s>          */
 /*                 – server metrics (-1 = not available)              */
 /* ------------------------------------------------------------------ */
@@ -363,6 +365,9 @@ static void poll_serial(void) {
             } else if (strncmp(buf, "PAGE ", 5) == 0) {
                 strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
                 g_pending_cmd = CMD_PAGE;
+            } else if (strncmp(buf, "THEME ", 6) == 0) {
+                strncpy(g_pending_arg, buf + 6, sizeof(g_pending_arg) - 1);
+                g_pending_cmd = CMD_THEME;
             } else if (strncmp(buf, "STATS ", 6) == 0) {
                 MonStats st;
                 unsigned up = 0;
@@ -459,6 +464,7 @@ void app_run(void) {
 
             if (ev_r) { mon_page = (mon_page + 1) % MONITOR_PAGES; mon_redraw = 1; }
             if (ev_l) { mon_page = (mon_page + MONITOR_PAGES - 1) % MONITOR_PAGES; mon_redraw = 1; }
+            if (ev_b) { monitor_theme_next(); mon_redraw = 1; }
 
             int stale = monitor_has_data() &&
                         (to_ms_since_boot(get_absolute_time()) - g_last_stats_ms) > STATS_STALE_MS;
@@ -581,6 +587,9 @@ void app_run(void) {
             } else if (cmd == CMD_PAGE) {
                 int n = atoi(g_pending_arg);
                 if (n >= 0 && n < MONITOR_PAGES) { mon_page = n; mon_redraw = 1; }
+            } else if (cmd == CMD_THEME) {
+                if (strcasecmp(g_pending_arg, "MINIMAL") == 0)    { monitor_set_theme(0); mon_redraw = 1; }
+                else if (strcasecmp(g_pending_arg, "GAUGE") == 0) { monitor_set_theme(1); mon_redraw = 1; }
             } else if (cmd == CMD_MODE_EYES) {
                 mode = MODE_EYES;
                 state = STATE_IDLE;

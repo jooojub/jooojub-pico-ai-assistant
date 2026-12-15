@@ -77,6 +77,7 @@ Flags win over environment variables.
 | `PICO_SERIAL_PORT` | `--port` | auto-detect (USB id `2e8a`) | serial device |
 | `STATS_INTERVAL` | `--interval` | `2` | seconds between pushes |
 | `PICO_DEFAULT_MODE` | `--default-mode` | none | `eyes` or `monitor`, applied whenever the Pico (re)connects |
+| `PICO_DEFAULT_THEME` | `--default-theme` | none | `minimal` or `gauge`, applied whenever the Pico (re)connects |
 | `DISK_PATH` | — | `/` | filesystem to report |
 | `HOST_PROC` | — | — | alternate `/proc` (Docker) |
 | `API_HOST` / `API_PORT` | `--host` / `--api-port` | `0.0.0.0` / `8000` | HTTP listen address |
@@ -107,6 +108,7 @@ Text lines ending in `\n`. `-1` means "not available".
 | Host → Pico | `STATS <cpu%> <mem%> <disk%> <tempC> <fanRPM> <uptime_s>` | metrics |
 | Host → Pico | `MODE EYES` / `MODE MONITOR` | switch display mode |
 | Host → Pico | `PAGE <0-2>` | select monitor page |
+| Host → Pico | `THEME MINIMAL` / `THEME GAUGE` | select monitor look |
 | Host → Pico | `TALK <text>` / `HAPPY <text>` / `LOVE` / `IDLE` | face animations (eyes mode only) |
 
 ## REST API
@@ -118,6 +120,7 @@ curl localhost:8000/health                      # {"status":"ok","pico_connected
 curl localhost:8000/stats                       # latest metrics the agent collected
 curl -X POST localhost:8000/mode -H 'Content-Type: application/json' -d '{"mode":"monitor"}'
 curl -X POST localhost:8000/page -H 'Content-Type: application/json' -d '{"page":1}'
+curl -X POST localhost:8000/theme -H 'Content-Type: application/json' -d '{"theme":"gauge"}'
 curl -X POST localhost:8000/talk -H 'Content-Type: application/json' -d '{"text":"Hello"}'
 curl -X POST localhost:8000/happy -H 'Content-Type: application/json' -d '{"text":"Build finished"}'
 curl -X POST localhost:8000/love
@@ -130,6 +133,7 @@ curl -X POST localhost:8000/idle
 | `GET /stats` | — | `503` until the first sample |
 | `POST /mode` | `{"mode": "eyes"\|"monitor"}` | |
 | `POST /page` | `{"page": 0..2}` | |
+| `POST /theme` | `{"theme": "minimal"\|"gauge"}` | same as pressing **B** on the device |
 | `POST /talk`, `/happy` | `{"text": "..."}` | face animation; ignored while the monitor is shown |
 | `POST /love`, `/idle` | — | |
 

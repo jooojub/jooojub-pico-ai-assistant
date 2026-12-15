@@ -95,14 +95,18 @@ class BridgeAgentTest(unittest.TestCase):
         self.assertEqual(self.pico.read_line(), "MODE MONITOR")
         self.bridge.cmd_page(2)
         self.assertEqual(self.pico.read_line(), "PAGE 2")
+        self.bridge.cmd_theme("gauge")
+        self.assertEqual(self.pico.read_line(), "THEME GAUGE")
 
     def test_agent_pushes_stats_and_default_mode(self):
         stats = Stats(cpu=12, mem=34, disk=56, temp=47, fan=NA, uptime=789)
         agent = Agent(self.bridge, FixedCollector(stats), interval=0.05,
-                      default_mode="monitor", reconnect_interval=0.05, log=lambda m: None)
+                      default_mode="monitor", default_theme="gauge",
+                      reconnect_interval=0.05, log=lambda m: None)
         self.bridge.set_message_handler(agent.handle_pico_message)
         agent.start()
         try:
+            self.assertEqual(self.pico.read_until("THEME"), "THEME GAUGE")
             self.assertEqual(self.pico.read_until("MODE"), "MODE MONITOR")
             self.assertEqual(self.pico.read_until("STATS"), "STATS 12 34 56 47 -1 789")
             self.assertEqual(agent.latest, stats)

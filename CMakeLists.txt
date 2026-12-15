@@ -25,6 +25,8 @@ add_executable(main
     main.c
     src/app.c
     src/monitor.c
+    src/gfx.c
+    src/aafont.c
 )
 
 pico_enable_stdio_usb(main 1)

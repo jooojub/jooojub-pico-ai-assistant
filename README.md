@@ -8,8 +8,9 @@ fan graphs, or just a pair of friendly eyes.
 - **Agent** (`service/`): runs on the server, collects metrics and pushes them to the Pico.
   See [service/README.md](service/README.md) for Docker setup, protocol and API.
 
-Controls: **A** toggles eyes ⇄ monitor, joystick **left/right** changes monitor page,
-**B / X / Y** play love / happy / talk animations in eyes mode.
+Controls: **A** toggles eyes ⇄ monitor. In monitor mode joystick **left/right** changes the
+page and **B** switches the theme (minimal ⇄ gauge dashboard). In eyes mode **B / X / Y**
+play love / happy / talk animations.
 
 ## Requirements
 
