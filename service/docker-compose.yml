@@ -33,3 +33,11 @@ services:
       # Shared secret for the WiFi link; generated into .env by `python pico_setup.py token`
       - PICO_TOKEN=${PICO_TOKEN:-}
       - NET_PORT=8765
+      # Alerts: the monitor jumps to the relevant page when a limit is crossed (0 disables)
+      - ALERT_CPU=${ALERT_CPU:-90}
+      - ALERT_MEM=${ALERT_MEM:-90}
+      - ALERT_DISK=${ALERT_DISK:-90}
+      - ALERT_TEMP=${ALERT_TEMP:-80}
+      - ROTATE_SECONDS=${ROTATE_SECONDS:-0}
+      # Container names to watch; also needs docker-compose.watch.yml (docker socket)
+      - WATCH_DOCKER=${WATCH_DOCKER:-}

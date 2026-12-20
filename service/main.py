@@ -15,6 +15,11 @@ Environment (all optional, flags win):
   PICO_DEFAULT_THEME minimal | gauge — monitor look to apply whenever the Pico (re)connects
   PICO_TOKEN         shared secret; enables the WiFi listener for a Pico W (see pico_setup.py)
   NET_HOST, NET_PORT WiFi listener address (default 0.0.0.0:8765)
+  ALERT_CPU/MEM/DISK (%), ALERT_TEMP (C)  alert limits, default 90/90/90/80, 0 disables
+  ALERT_SUSTAIN      consecutive samples over the limit before alerting (default 3)
+  ROTATE_SECONDS     auto-advance monitor pages every N seconds (0 = off)
+  WATCH_DOCKER       comma list of container names to watch (needs the docker socket)
+  WATCH_SYSTEMD      comma list of systemd units to watch (native run only)
   DISK_PATH          filesystem to report disk usage for (default /)
   HOST_PROC          alternate /proc for psutil (Docker: /host/proc)
 """
@@ -25,7 +30,9 @@ import os
 import uvicorn
 
 import api
+import watchers
 from agent import Agent
+from alerts import AlertEngine, Thresholds
 from collector import Collector
 from net_bridge import LinkGroup, NetBridge
 from serial_bridge import SerialBridge
@@ -61,7 +68,11 @@ def main() -> None:
         proc_path=os.getenv("HOST_PROC") or None,
     )
     agent = Agent(bridge, collector, interval=args.interval, default_mode=args.default_mode,
-                  default_theme=args.default_theme)
+                  default_theme=args.default_theme,
+                  alerts=AlertEngine(Thresholds.from_env(),
+                                     sustain=int(os.getenv("ALERT_SUSTAIN", "3"))),
+                  watchers=watchers.from_env(os.environ),
+                  rotate_seconds=float(os.getenv("ROTATE_SECONDS", "0")))
     bridge.set_message_handler(agent.handle_pico_message)
 
     api.bridge = bridge

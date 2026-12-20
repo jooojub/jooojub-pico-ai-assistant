@@ -14,6 +14,8 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from agent import Agent                      # noqa: E402
+from alerts import Alert, AlertEngine, Thresholds  # noqa: E402
+import watchers                               # noqa: E402
 from collector import Collector, Stats, NA   # noqa: E402
 from net_bridge import LinkGroup, NetBridge  # noqa: E402
 from serial_bridge import SerialBridge       # noqa: E402
@@ -254,6 +256,147 @@ class NetBridgeTests(unittest.TestCase):
         c.settimeout(0.3)
         with self.assertRaises(socket.timeout):
             c.recv(16)
+
+
+class RecBridge:
+    """Records commands instead of talking to a device."""
+    is_connected = True
+
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, name):
+        if name.startswith("cmd_"):
+            return lambda *a: (self.calls.append((name[4:],) + a), True)[1]
+        raise AttributeError(name)
+
+    def connect(self):
+        return True
+
+
+def S(cpu=10, mem=10, disk=10, temp=40):
+    return Stats(cpu, mem, disk, temp, NA, 100)
+
+
+class AlertEngineTest(unittest.TestCase):
+    def test_needs_sustained_breach_and_hysteresis(self):
+        e = AlertEngine(Thresholds(cpu=90), sustain=3, hysteresis=5)
+        self.assertEqual(e.update(S(cpu=95)), [])
+        self.assertEqual(e.update(S(cpu=95)), [])
+        self.assertEqual(e.update(S(cpu=10)), [])          # spike gone: counter resets
+        for _ in range(2):
+            e.update(S(cpu=95))
+        self.assertEqual([a.key for a in e.update(S(cpu=95))], ["cpu"])
+        self.assertEqual(len(e.update(S(cpu=88))), 1)       # inside hysteresis band: stays
+        self.assertEqual(e.update(S(cpu=80)), [])           # below limit-5: clears
+
+    def test_disabled_and_missing_sensor(self):
+        e = AlertEngine(Thresholds(cpu=0, temp=80), sustain=1)
+        self.assertEqual(e.update(S(cpu=100, temp=NA)), [])
+        self.assertEqual(e.update(S(temp=85))[0].page, 2)
+
+    def test_watcher_problem_raises_and_clears(self):
+        e = AlertEngine(Thresholds(), sustain=2)
+        p = [Alert("docker:plex", "plex exited")]
+        self.assertEqual(e.update(S(), p), [])
+        self.assertEqual([a.key for a in e.update(S(), p)], ["docker:plex"])
+        self.assertEqual(e.update(S(), []), [])
+
+
+class AgentAlertTest(unittest.TestCase):
+    def make(self, **kw):
+        b = RecBridge()
+        c = FixedCollector(S())
+        a = Agent(b, c, alerts=AlertEngine(Thresholds(temp=80), sustain=1), log=lambda m: None, **kw)
+        return a, b, c
+
+    def test_alert_switches_to_monitor_page_then_restores_mode(self):
+        a, b, c = self.make(default_mode="eyes")
+        c.stats = S(temp=90)
+        a._evaluate(c.stats)
+        self.assertIn(("mode", "monitor"), b.calls)
+        self.assertIn(("page", 2), b.calls)
+        self.assertEqual(a.alert_state()["active"][0]["key"], "temp")
+        b.calls.clear()
+        a._evaluate(S(temp=40))
+        self.assertEqual(b.calls, [("mode", "eyes")])
+        self.assertEqual(a.alert_state()["active"], [])
+
+    def test_resync_on_reconnect_shows_active_alert(self):
+        a, b, c = self.make(default_mode="eyes")
+        a._evaluate(S(temp=90))
+        b.calls.clear()
+        a.handle_pico_message("READY")
+        self.assertEqual(b.calls[:3], [("mode", "eyes"), ("mode", "monitor"), ("page", 2)])
+
+    def test_rotation_only_when_calm_and_not_eyes(self):
+        a, b, c = self.make(default_mode="monitor", rotate_seconds=5)
+        a._last_rotate -= 10
+        a._rotate_page()
+        self.assertEqual(b.calls, [("page", 1)])
+        b.calls.clear()
+        a._last_rotate -= 10
+        a._evaluate(S(temp=90))
+        b.calls.clear()
+        a._last_rotate -= 10
+        a._rotate_page()
+        self.assertEqual(b.calls, [])                       # paused during an alert
+        e, eb, _ = self.make(default_mode="eyes", rotate_seconds=5)
+        e._last_rotate -= 10
+        e._rotate_page()
+        self.assertEqual(eb.calls, [])
+
+
+class WatcherTest(unittest.TestCase):
+    def test_docker_watcher_reads_container_list(self):
+        import http.server, json, socketserver, tempfile, threading
+
+        body = json.dumps([
+            {"Names": ["/up"], "State": "running", "Status": "Up 1 hour"},
+            {"Names": ["/sick"], "State": "running", "Status": "Up 1 hour (unhealthy)"},
+            {"Names": ["/dead"], "State": "exited", "Status": "Exited (1)"},
+        ]).encode()
+        seen = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append((self.command, self.path))
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        class U(socketserver.UnixStreamServer):
+            def get_request(self):
+                r, _ = super().get_request()
+                return r, ("local", 0)
+
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "docker.sock")
+            srv = U(path, H)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            try:
+                w = watchers.DockerWatcher(["up", "sick", "dead", "gone"], path)
+                keys = sorted(p.key for p in w.check())
+            finally:
+                srv.shutdown()
+                srv.server_close()
+        self.assertEqual(keys, ["docker:dead", "docker:gone", "docker:sick"])
+        self.assertEqual(w.status, "ok")
+        self.assertEqual(seen, [("GET", "/containers/json?all=1")])
+
+    def test_unreachable_socket_is_not_an_alert(self):
+        w = watchers.DockerWatcher(["x"], "/nonexistent.sock")
+        self.assertEqual(w.check(), [])
+        self.assertTrue(w.status.startswith("unavailable"))
+
+    def test_from_env(self):
+        ws = watchers.from_env({"WATCH_DOCKER": "a, b", "WATCH_SYSTEMD": ""})
+        self.assertEqual([w.name for w in ws], ["docker"])
+        self.assertEqual(ws[0].containers, ["a", "b"])
 
 
 if __name__ == "__main__":

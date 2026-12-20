@@ -69,6 +69,14 @@ def stats():
     return latest.as_dict()
 
 
+@app.get("/alerts")
+def alerts():
+    """Active alerts, thresholds and watcher status."""
+    if not agent:
+        raise HTTPException(503, "Agent not initialised")
+    return agent.alert_state()
+
+
 @app.post("/mode")
 def mode(req: ModeRequest):
     """Switch the Pico display between the eyes face and the monitor."""

@@ -8,6 +8,7 @@ import threading
 import time
 from typing import Callable, Optional
 
+from alerts import Alert, AlertEngine
 from collector import Collector, Stats
 
 
@@ -20,6 +21,10 @@ class Agent:
         default_mode: Optional[str] = None,
         default_theme: Optional[str] = None,
         reconnect_interval: float = 3.0,
+        alerts: Optional[AlertEngine] = None,
+        watchers: Optional[list] = None,
+        watch_interval: float = 15.0,
+        rotate_seconds: float = 0.0,
         log: Callable[[str], None] = print,
     ):
         self._bridge = bridge
@@ -29,6 +34,15 @@ class Agent:
         self._default_theme = default_theme      # "minimal" | "gauge" | None
         self._reconnect_interval = reconnect_interval
         self._log = log
+        self._alerts = alerts
+        self._watchers = watchers or []
+        self._watch_interval = watch_interval
+        self._rotate = rotate_seconds
+        self._problems: list = []
+        self._last_watch = 0.0
+        self._last_rotate = time.monotonic()
+        self._page = 0
+        self._active: list = []
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._lock = threading.Lock()
@@ -52,6 +66,15 @@ class Agent:
         with self._lock:
             return self._latest
 
+    def alert_state(self) -> dict:
+        eng = self._alerts
+        return {
+            "active": [{"key": a.key, "message": a.message} for a in self._active],
+            "thresholds": eng.thresholds.as_dict() if eng else None,
+            "watchers": {w.name: w.status for w in self._watchers},
+            "rotate_seconds": self._rotate,
+        }
+
     def handle_pico_message(self, line: str) -> None:
         """Bridge callback. READY means the Pico (re)booted: resync it."""
         self._log(f"[pico] {line}")
@@ -66,9 +89,53 @@ class Agent:
             self._bridge.cmd_theme(self._default_theme)
         if self._default_mode:
             self._bridge.cmd_mode(self._default_mode)
+        if self._active:
+            self._show_alert(self._active[0])
         stats = self.latest
         if stats is not None:
             self._push(stats)
+
+    def _show_alert(self, alert: Alert) -> None:
+        """Bring the monitor up on the page that explains the alert."""
+        self._bridge.cmd_mode("monitor")
+        self._bridge.cmd_page(alert.page)
+        self._page = alert.page
+        self._last_rotate = time.monotonic()
+
+    def _evaluate(self, stats: Stats) -> None:
+        if self._watchers and time.monotonic() - self._last_watch >= self._watch_interval:
+            self._last_watch = time.monotonic()
+            problems = []
+            for w in self._watchers:
+                try:
+                    problems += w.check()
+                except Exception as e:  # a watcher must never kill the agent
+                    self._log(f"[agent] watcher {w.name} failed: {e}")
+            self._problems = problems
+        if not self._alerts:
+            return
+        active = self._alerts.update(stats, self._problems)
+        old = {a.key for a in self._active}
+        new = [a for a in active if a.key not in old]
+        cleared = old - {a.key for a in active}
+        self._active = active
+        for a in new:
+            self._log(f"[alert] {a.message}")
+        for k in cleared:
+            self._log(f"[alert] cleared: {k}")
+        if new and self._bridge.is_connected:
+            self._show_alert(new[0])
+        elif cleared and not active:
+            if self._default_mode and self._bridge.is_connected:
+                self._bridge.cmd_mode(self._default_mode)
+
+    def _rotate_page(self) -> None:
+        if (self._rotate > 0 and not self._active and self._default_mode != "eyes"
+                and self._bridge.is_connected
+                and time.monotonic() - self._last_rotate >= self._rotate):
+            self._last_rotate = time.monotonic()
+            self._page = (self._page + 1) % 3
+            self._bridge.cmd_page(self._page)
 
     def _push(self, s: Stats) -> bool:
         return self._bridge.cmd_stats(s.cpu, s.mem, s.disk, s.temp, s.fan, s.uptime)
@@ -99,6 +166,8 @@ class Agent:
             else:
                 with self._lock:
                     self._latest = stats
+                self._evaluate(stats)
+                self._rotate_page()
                 if self._bridge.is_connected:
                     self._push(stats)
 

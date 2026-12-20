@@ -1,0 +1,12 @@
+# Opt-in: lets the agent watch Docker containers (WATCH_DOCKER=plex,jellyfin).
+#   docker compose -f docker-compose.yml -f docker-compose.watch.yml up -d --build
+#
+# SECURITY: the Docker socket is effectively root on this host. ":ro" does NOT
+# restrict the API, it only protects the socket file. The agent only ever issues
+# GET /containers/json, but anyone who can run code in this container (or reach
+# its API on a non-localhost bind) could do more. Leave this file out unless
+# you want container alerts.
+services:
+  pico-service:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
