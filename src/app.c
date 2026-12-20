@@ -3,6 +3,7 @@
 #include "LCD_1in3.h"
 #include "GUI_Paint.h"
 #include "monitor.h"
+#include "net.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -336,9 +337,63 @@ static void redraw_happy(int scroll_off) {
 /*   THEME MINIMAL|GAUGE – select monitor theme                         */
 /*   STATS <cpu%> <mem%> <disk%> <tempC> <fanRPM> <uptime_s>          */
 /*                 – server metrics (-1 = not available)              */
+/*   WIFICFG\t<ssid>\t<pass>\t<host>\t<port>\t<token>  – save WiFi settings */
+/*   WIFICLEAR     – erase WiFi settings;  WIFI STATUS – print state    */
+/* The same lines are accepted over USB serial and the WiFi link.     */
 /* ------------------------------------------------------------------ */
+static void handle_line(char *buf) {
+    if (strncmp(buf, "TALK ", 5) == 0) {
+        strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
+        g_pending_cmd = CMD_TALK;
+    } else if (strcmp(buf, "LOVE") == 0) {
+        g_pending_cmd = CMD_LOVE;
+    } else if (strncmp(buf, "HAPPY ", 6) == 0) {
+        strncpy(g_pending_arg, buf + 6, sizeof(g_pending_arg) - 1);
+        g_pending_cmd = CMD_HAPPY;
+    } else if (strcmp(buf, "IDLE") == 0) {
+        g_pending_cmd = CMD_IDLE;
+    } else if (strcmp(buf, "MODE EYES") == 0) {
+        g_pending_cmd = CMD_MODE_EYES;
+    } else if (strcmp(buf, "MODE MONITOR") == 0) {
+        g_pending_cmd = CMD_MODE_MONITOR;
+    } else if (strncmp(buf, "PAGE ", 5) == 0) {
+        strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
+        g_pending_cmd = CMD_PAGE;
+    } else if (strncmp(buf, "THEME ", 6) == 0) {
+        strncpy(g_pending_arg, buf + 6, sizeof(g_pending_arg) - 1);
+        g_pending_cmd = CMD_THEME;
+    } else if (strncmp(buf, "STATS ", 6) == 0) {
+        MonStats st;
+        unsigned up = 0;
+        if (sscanf(buf + 6, "%d %d %d %d %d %u",
+                   &st.cpu, &st.mem, &st.disk, &st.temp, &st.fan, &up) >= 5) {
+            st.uptime = up;
+            monitor_push(&st);
+            g_last_stats_ms = to_ms_since_boot(get_absolute_time());
+            g_stats_dirty = 1;
+        }
+    } else if (strncmp(buf, "WIFICFG\t", 8) == 0) {
+        /* WIFICFG <ssid> <pass> <host> <port> <token>, tab separated; the
+         * password may be empty. Never echoed back. */
+        char *f[5];
+        int n = 0;
+        f[n++] = buf + 8;
+        for (char *q = buf + 8; *q && n < 5; q++) {
+            if (*q == '\t') { *q = '\0'; f[n++] = q + 1; }
+        }
+        if (n == 5 && net_configure(f[0], f[1], f[2], atoi(f[3]), f[4]))
+            printf("NET config accepted\n");
+        else
+            printf("NET config invalid\n");
+    } else if (strcmp(buf, "WIFICLEAR") == 0) {
+        net_clear_config();
+    } else if (strcmp(buf, "WIFI STATUS") == 0) {
+        printf("NET %s\n", net_state_name());
+    }
+}
+
 static void poll_serial(void) {
-    static char buf[258];
+    static char buf[514];
     static int  len = 0;
 
     int c;
@@ -347,38 +402,7 @@ static void poll_serial(void) {
             if (len == 0) continue;
             buf[len] = '\0';
             len = 0;
-
-            if (strncmp(buf, "TALK ", 5) == 0) {
-                strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
-                g_pending_cmd = CMD_TALK;
-            } else if (strcmp(buf, "LOVE") == 0) {
-                g_pending_cmd = CMD_LOVE;
-            } else if (strncmp(buf, "HAPPY ", 6) == 0) {
-                strncpy(g_pending_arg, buf + 6, sizeof(g_pending_arg) - 1);
-                g_pending_cmd = CMD_HAPPY;
-            } else if (strcmp(buf, "IDLE") == 0) {
-                g_pending_cmd = CMD_IDLE;
-            } else if (strcmp(buf, "MODE EYES") == 0) {
-                g_pending_cmd = CMD_MODE_EYES;
-            } else if (strcmp(buf, "MODE MONITOR") == 0) {
-                g_pending_cmd = CMD_MODE_MONITOR;
-            } else if (strncmp(buf, "PAGE ", 5) == 0) {
-                strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
-                g_pending_cmd = CMD_PAGE;
-            } else if (strncmp(buf, "THEME ", 6) == 0) {
-                strncpy(g_pending_arg, buf + 6, sizeof(g_pending_arg) - 1);
-                g_pending_cmd = CMD_THEME;
-            } else if (strncmp(buf, "STATS ", 6) == 0) {
-                MonStats st;
-                unsigned up = 0;
-                if (sscanf(buf + 6, "%d %d %d %d %d %u",
-                           &st.cpu, &st.mem, &st.disk, &st.temp, &st.fan, &up) >= 5) {
-                    st.uptime = up;
-                    monitor_push(&st);
-                    g_last_stats_ms = to_ms_since_boot(get_absolute_time());
-                    g_stats_dirty = 1;
-                }
-            }
+            handle_line(buf);
         } else if (len < (int)(sizeof(buf) - 2)) {
             buf[len++] = (char)c;
         }
@@ -412,6 +436,7 @@ void app_run(void) {
     draw_mouth_closed();
     LCD_1IN3_Display(g_img);
     printf("READY\n");
+    net_init(handle_line);
 
     DisplayMode mode     = MODE_EYES;
     int mon_page         = 0;
@@ -577,6 +602,7 @@ void app_run(void) {
 
         /* Process any pending serial command */
         poll_serial();
+        net_poll();
         if (g_pending_cmd != CMD_NONE) {
             PendingCmd cmd = g_pending_cmd;
             g_pending_cmd = CMD_NONE;

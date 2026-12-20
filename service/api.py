@@ -10,14 +10,17 @@ from pydantic import BaseModel, Field
 from typing import Literal, Optional
 
 from agent import Agent
-from serial_bridge import SerialBridge
+from net_bridge import LinkGroup
 
 app = FastAPI(title="Pico AI Assistant Service")
 
 # Shared bridge instance (initialised in main.py)
-bridge: Optional[SerialBridge] = None
+bridge: Optional[LinkGroup] = None
 # Monitoring agent (initialised in main.py)
 agent: Optional[Agent] = None
+# WiFi listener settings (initialised in main.py); the token is never returned by any route
+net_token: str = ""
+net_port: Optional[int] = None
 
 
 # ------------------------------------------------------------------
@@ -32,6 +35,13 @@ class HappyRequest(BaseModel):
 
 class ModeRequest(BaseModel):
     mode: Literal["eyes", "monitor"]
+
+class WifiRequest(BaseModel):
+    ssid: str = Field(min_length=1, max_length=32)
+    password: str = Field(default="", max_length=63)
+    host: str = Field(min_length=1, max_length=63,
+                      description="Address of THIS server as the Pico sees it on the LAN")
+    port: Optional[int] = Field(default=None, ge=1, le=65535)
 
 class ThemeRequest(BaseModel):
     theme: Literal["minimal", "gauge"]
@@ -77,6 +87,42 @@ def page(req: PageRequest):
     if not bridge.cmd_page(req.page):
         raise HTTPException(503, "Failed to send command to Pico")
     return {"sent": f"PAGE {req.page}"}
+
+
+@app.get("/net")
+def net():
+    """WiFi link state. Never returns the token or WiFi password."""
+    link_net = getattr(bridge, "net", None)
+    return {
+        "wifi_enabled": net_port is not None,
+        "port": net_port,
+        "usb_connected": bool(bridge and getattr(bridge, "serial", bridge).is_connected),
+        "wifi_connected": bool(link_net and link_net.is_connected),
+        "pico_status": agent.pico_net if agent else None,
+    }
+
+
+@app.post("/wifi")
+def wifi(req: WifiRequest):
+    """Store WiFi + server address on the Pico (the server adds its own token)."""
+    if not bridge:
+        raise HTTPException(503, "Bridge not initialised")
+    if not net_token or net_port is None:
+        raise HTTPException(409, "WiFi is disabled: start the service with PICO_TOKEN set")
+    port = req.port or net_port
+    if not bridge.cmd_wifi_config(req.ssid, req.password, req.host, port, net_token):
+        raise HTTPException(503, "Failed to send config to Pico (not connected, or bad characters)")
+    return {"sent": "WIFICFG", "ssid": req.ssid, "host": req.host, "port": port}
+
+
+@app.post("/wifi/clear")
+def wifi_clear():
+    """Erase the WiFi settings stored on the Pico."""
+    if not bridge:
+        raise HTTPException(503, "Bridge not initialised")
+    if not bridge.cmd_wifi_clear():
+        raise HTTPException(503, "Failed to send command to Pico")
+    return {"sent": "WIFICLEAR"}
 
 
 @app.post("/theme")

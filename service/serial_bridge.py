@@ -22,6 +22,14 @@ from typing import Callable, Optional
 import serial
 import serial.tools.list_ports
 
+try:  # unplugging mid-flush raises termios.error, which is not an OSError
+    from termios import error as _TermiosError
+except ImportError:  # non-POSIX
+    class _TermiosError(Exception):
+        pass
+
+_IO_ERRORS = (serial.SerialException, OSError, _TermiosError)
+
 PICO_VID = 0x2E8A  # Raspberry Pi
 
 
@@ -35,7 +43,47 @@ def find_pico_port() -> Optional[str]:
     return None
 
 
-class SerialBridge:
+class CommandMixin:
+    """Convenience helpers shared by every transport; needs `send(line) -> bool`."""
+
+
+    def cmd_talk(self, text: str) -> bool:
+        return self.send(f"TALK {text}")
+
+    def cmd_love(self) -> bool:
+        return self.send("LOVE")
+
+    def cmd_happy(self, text: str) -> bool:
+        return self.send(f"HAPPY {text}")
+
+    def cmd_idle(self) -> bool:
+        return self.send("IDLE")
+
+    def cmd_mode(self, mode: str) -> bool:
+        return self.send(f"MODE {mode.upper()}")
+
+    def cmd_page(self, page: int) -> bool:
+        return self.send(f"PAGE {int(page)}")
+
+    def cmd_theme(self, theme: str) -> bool:
+        return self.send(f"THEME {theme.upper()}")
+
+    def cmd_wifi_config(self, ssid: str, password: str, host: str, port: int, token: str) -> bool:
+        """Store WiFi + server settings on the Pico (tab separated; never logged)."""
+        fields = [ssid, password, host, str(int(port)), token]
+        if any("\t" in f or "\n" in f or "\r" in f for f in fields):
+            return False
+        return self.send("WIFICFG\t" + "\t".join(fields))
+
+    def cmd_wifi_clear(self) -> bool:
+        return self.send("WIFICLEAR")
+
+    def cmd_stats(self, cpu: int, mem: int, disk: int, temp: int, fan: int,
+                  uptime: int) -> bool:
+        return self.send(f"STATS {cpu} {mem} {disk} {temp} {fan} {uptime}")
+
+
+class SerialBridge(CommandMixin):
     def __init__(self, port: Optional[str] = None, baudrate: int = 115200):
         self._port = port
         self._baudrate = baudrate
@@ -63,7 +111,7 @@ class SerialBridge:
                 return False
             try:
                 ser = serial.Serial(port, self._baudrate, timeout=1)
-            except (serial.SerialException, OSError) as e:
+            except _IO_ERRORS as e:
                 msg = f"Failed to open {port}: {e}"
                 if msg != self._last_open_error:
                     print(f"[serial] {msg}")
@@ -81,7 +129,7 @@ class SerialBridge:
         if ser is not None:
             try:
                 ser.close()
-            except (serial.SerialException, OSError):
+            except _IO_ERRORS:
                 pass
             print("[serial] Disconnected.")
 
@@ -96,39 +144,10 @@ class SerialBridge:
                 ser.write(line)
                 ser.flush()
                 return True
-            except (serial.SerialException, OSError) as e:
+            except _IO_ERRORS as e:
                 print(f"[serial] Write error: {e}")
                 self._drop_locked(ser)
                 return False
-
-    # ------------------------------------------------------------------
-    # Convenience command helpers
-    # ------------------------------------------------------------------
-
-    def cmd_talk(self, text: str) -> bool:
-        return self.send(f"TALK {text}")
-
-    def cmd_love(self) -> bool:
-        return self.send("LOVE")
-
-    def cmd_happy(self, text: str) -> bool:
-        return self.send(f"HAPPY {text}")
-
-    def cmd_idle(self) -> bool:
-        return self.send("IDLE")
-
-    def cmd_mode(self, mode: str) -> bool:
-        return self.send(f"MODE {mode.upper()}")
-
-    def cmd_page(self, page: int) -> bool:
-        return self.send(f"PAGE {int(page)}")
-
-    def cmd_theme(self, theme: str) -> bool:
-        return self.send(f"THEME {theme.upper()}")
-
-    def cmd_stats(self, cpu: int, mem: int, disk: int, temp: int, fan: int,
-                  uptime: int) -> bool:
-        return self.send(f"STATS {cpu} {mem} {disk} {temp} {fan} {uptime}")
 
     # ------------------------------------------------------------------
     # Internal
@@ -140,14 +159,14 @@ class SerialBridge:
             self._serial = None
         try:
             ser.close()
-        except (serial.SerialException, OSError):
+        except _IO_ERRORS:
             pass
 
     def _read_loop(self, ser: serial.Serial) -> None:
         while True:
             try:
                 raw = ser.readline()
-            except (serial.SerialException, OSError, TypeError):
+            except (*_IO_ERRORS, TypeError):
                 break
             if not ser.is_open:
                 break

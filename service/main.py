@@ -13,6 +13,8 @@ Environment (all optional, flags win):
   STATS_INTERVAL     seconds between metric pushes (default 2)
   PICO_DEFAULT_MODE  eyes | monitor — mode to apply whenever the Pico (re)connects
   PICO_DEFAULT_THEME minimal | gauge — monitor look to apply whenever the Pico (re)connects
+  PICO_TOKEN         shared secret; enables the WiFi listener for a Pico W (see pico_setup.py)
+  NET_HOST, NET_PORT WiFi listener address (default 0.0.0.0:8765)
   DISK_PATH          filesystem to report disk usage for (default /)
   HOST_PROC          alternate /proc for psutil (Docker: /host/proc)
 """
@@ -25,6 +27,7 @@ import uvicorn
 import api
 from agent import Agent
 from collector import Collector
+from net_bridge import LinkGroup, NetBridge
 from serial_bridge import SerialBridge
 
 
@@ -43,7 +46,16 @@ def main() -> None:
                         help="Monitor theme to apply when the Pico connects")
     args = parser.parse_args()
 
-    bridge = SerialBridge(port=args.port)
+    serial_link = SerialBridge(port=args.port)
+    net_link = None
+    token = os.getenv("PICO_TOKEN", "")
+    if token:
+        net_link = NetBridge(token, host=os.getenv("NET_HOST", "0.0.0.0"),
+                             port=int(os.getenv("NET_PORT", "8765")))
+        net_link.start()
+    else:
+        print("[net] PICO_TOKEN not set: WiFi listener disabled (USB only)")
+    bridge = LinkGroup(serial_link, net_link)
     collector = Collector(
         disk_path=os.getenv("DISK_PATH", "/"),
         proc_path=os.getenv("HOST_PROC") or None,
@@ -54,6 +66,8 @@ def main() -> None:
 
     api.bridge = bridge
     api.agent = agent
+    api.net_token = token
+    api.net_port = net_link.port if net_link else None
 
     agent.start()  # connects (and reconnects) to the Pico by itself
     try:
@@ -61,6 +75,8 @@ def main() -> None:
     finally:
         agent.stop()
         bridge.disconnect()
+        if net_link:
+            net_link.stop()
 
 
 if __name__ == "__main__":

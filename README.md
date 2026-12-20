@@ -5,6 +5,8 @@ Plugged into the server by USB (power + data), it shows live CPU / memory / disk
 fan graphs, or just a pair of friendly eyes.
 
 - **Firmware** (`src/`, this directory): eyes face and server monitor screens.
+- **WiFi**: the Pico W/WH can reach the agent over WiFi instead of USB data — see
+  [WiFi in service/README.md](service/README.md#wifi-pico-w--wh-no-usb-data-cable).
 - **Agent** (`service/`): runs on the server, collects metrics and pushes them to the Pico.
   See [service/README.md](service/README.md) for Docker setup, protocol and API.
 
@@ -34,6 +36,12 @@ git submodule update --init
 ```
 
 ### 2. Build
+
+The WiFi driver and lwIP are SDK submodules; fetch them once:
+
+```bash
+git -C pico-sdk submodule update --init lib/cyw43-driver lib/lwip
+```
 
 ```bash
 make
@@ -116,7 +124,7 @@ make clean
 
 | Item      | Value                         |
 | --------- | ----------------------------- |
-| Board     | Raspberry Pi Pico             |
+| Board     | Raspberry Pi Pico W / WH (built with `PICO_BOARD=pico_w`) |
 | Platform  | RP2040                        |
 | Display   | 1.3-inch LCD 240×240 (ST7789) |
 | Colors    | 65K (RGB565)                  |

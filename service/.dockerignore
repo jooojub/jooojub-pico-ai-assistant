@@ -3,3 +3,4 @@ __pycache__/
 tests/
 deploy/
 README.md
+.env

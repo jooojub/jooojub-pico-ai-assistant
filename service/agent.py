@@ -34,6 +34,7 @@ class Agent:
         self._lock = threading.Lock()
         self._latest: Optional[Stats] = None
         self._was_connected = False
+        self.pico_net: Optional[str] = None      # last "NET ..." status line from the Pico
 
     # -- lifecycle -----------------------------------------------------
     def start(self) -> None:
@@ -54,6 +55,8 @@ class Agent:
     def handle_pico_message(self, line: str) -> None:
         """Bridge callback. READY means the Pico (re)booted: resync it."""
         self._log(f"[pico] {line}")
+        if line.startswith("NET "):
+            self.pico_net = line[4:]
         if line == "READY":
             self._sync_pico()
 
@@ -73,17 +76,21 @@ class Agent:
     def _run(self) -> None:
         last_attempt = 0.0
         while not self._stop.is_set():
-            if not self._bridge.is_connected:
-                if self._was_connected:
-                    self._log("[agent] Pico disconnected")
-                    self._was_connected = False
+            connected = self._bridge.is_connected
+            if self._was_connected and not connected:
+                self._log("[agent] Pico disconnected")
+                self._was_connected = False
+            # (re)try the USB link while it is down, even if WiFi is carrying us
+            if not getattr(self._bridge, "fully_connected", connected):
                 now = time.monotonic()
                 if now - last_attempt >= self._reconnect_interval:
                     last_attempt = now
-                    if self._bridge.connect():
-                        self._was_connected = True
-                        self._log("[agent] Pico connected")
-                        self._sync_pico()
+                    self._bridge.connect()
+            connected = self._bridge.is_connected
+            if connected and not self._was_connected:
+                self._was_connected = True
+                self._log("[agent] Pico connected")
+                self._sync_pico()
 
             try:
                 stats = self._collector.collect()

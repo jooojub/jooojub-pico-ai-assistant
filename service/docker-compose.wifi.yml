@@ -1,0 +1,7 @@
+# Override for a server with NO Pico plugged in (WiFi only):
+#   docker compose -f docker-compose.yml -f docker-compose.wifi.yml up -d --build
+services:
+  pico-service:
+    devices: !reset []
+    environment:
+      - PICO_SERIAL_PORT=/dev/does-not-exist

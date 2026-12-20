@@ -1,5 +1,5 @@
 BUILD_DIR  = build
-BOARD      = pico
+BOARD      = pico_w
 PLATFORM   = rp2040
 PICO_SDK   = $(CURDIR)/pico-sdk
 MOUNT_PATH = $(CURDIR)/RPI-RP2

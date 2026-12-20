@@ -27,6 +27,7 @@ add_executable(main
     src/monitor.c
     src/gfx.c
     src/aafont.c
+    src/net.c
 )
 
 pico_enable_stdio_usb(main 1)
@@ -34,4 +35,4 @@ pico_enable_stdio_uart(main 1)
 
 pico_add_extra_outputs(main)
 
-target_link_libraries(main LCD OLED Infrared Icm20948 GUI Fonts Config pico_stdlib hardware_spi)
+target_link_libraries(main LCD OLED Infrared Icm20948 GUI Fonts Config pico_stdlib hardware_spi hardware_flash pico_flash pico_cyw43_arch_lwip_poll)
