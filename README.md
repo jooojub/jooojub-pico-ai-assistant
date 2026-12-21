@@ -9,6 +9,7 @@ fan graphs, or just a pair of friendly eyes.
   [WiFi in service/README.md](service/README.md#wifi-pico-w--wh-no-usb-data-cable).
 - **Agent** (`service/`): runs on the server, collects metrics and pushes them to the Pico.
   See [service/README.md](service/README.md) for Docker setup, protocol and API.
+- **Android app** (`android/`): pairs with the agent by QR and controls it. See [android/README.md](android/README.md).
 
 Controls: **A** toggles eyes ⇄ monitor. In monitor mode joystick **left/right** changes the
 page and **B** switches the theme (minimal ⇄ gauge dashboard). In eyes mode **B / X / Y**
@@ -97,6 +98,7 @@ make clean
 │   ├── app.c               # Eyes face, buttons, serial commands, main loop
 │   └── monitor.c           # Server monitor screens (bars, graphs)
 ├── service/                # Host agent (Python / Docker), see service/README.md
+├── android/                # Android app (Kotlin / Compose), see android/README.md
 ├── CMakeLists.txt
 ├── Makefile
 ├── pico_sdk_import.cmake
