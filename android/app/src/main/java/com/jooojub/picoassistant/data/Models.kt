@@ -36,6 +36,7 @@ data class PicoSettings(
     val alertCpu: Int, val alertMem: Int, val alertDisk: Int, val alertTemp: Int,
     val alertSustain: Int, val rotateSeconds: Int,
     val defaultMode: String, val defaultTheme: String,
+    val eyesStyle: String, val alertAction: String,
     val watchDocker: List<String>, val watchSystemd: List<String>,
 ) {
     fun toJson() = JSONObject()
@@ -43,6 +44,7 @@ data class PicoSettings(
         .put("alert_temp", alertTemp).put("alert_sustain", alertSustain)
         .put("rotate_seconds", rotateSeconds)
         .put("default_mode", defaultMode).put("default_theme", defaultTheme)
+        .put("eyes_style", eyesStyle).put("alert_action", alertAction)
         .put("watch_docker", JSONArray(watchDocker)).put("watch_systemd", JSONArray(watchSystemd))
 
     companion object {
@@ -51,6 +53,7 @@ data class PicoSettings(
             j.getInt("alert_cpu"), j.getInt("alert_mem"), j.getInt("alert_disk"), j.getInt("alert_temp"),
             j.getInt("alert_sustain"), j.getInt("rotate_seconds"),
             j.getString("default_mode"), j.getString("default_theme"),
+            j.optString("eyes_style", ""), j.optString("alert_action", "monitor"),
             list(j.getJSONArray("watch_docker")), list(j.getJSONArray("watch_systemd")),
         )
     }

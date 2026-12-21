@@ -68,6 +68,12 @@ class CommandMixin:
     def cmd_theme(self, theme: str) -> bool:
         return self.send(f"THEME {theme.upper()}")
 
+    def cmd_face(self, style: str) -> bool:
+        return self.send(f"FACE {style.upper()}")
+
+    def cmd_worry(self, on: bool) -> bool:
+        return self.send(f"WORRY {1 if on else 0}")
+
     def cmd_qr(self, payload: str, seconds: int = 120) -> bool:
         """Show a QR code on the Pico for `seconds` (it dismisses itself)."""
         if "\n" in payload or "\r" in payload or len(payload) > 300:

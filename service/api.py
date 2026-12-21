@@ -226,6 +226,8 @@ class SettingsPatch(BaseModel):
     rotate_seconds: Optional[int] = Field(default=None, ge=0, le=3600)
     default_mode: Optional[Literal["", "eyes", "monitor"]] = None
     default_theme: Optional[Literal["", "minimal", "gauge"]] = None
+    eyes_style: Optional[Literal["", "original", "round", "oval", "cat"]] = None
+    alert_action: Optional[Literal["monitor", "face"]] = None
     watch_docker: Optional[List[str]] = Field(default=None, max_length=32)
     watch_systemd: Optional[List[str]] = Field(default=None, max_length=32)
 

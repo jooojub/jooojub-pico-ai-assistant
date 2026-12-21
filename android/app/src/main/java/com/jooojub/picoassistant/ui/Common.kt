@@ -14,7 +14,7 @@ fun PicoTheme(content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
     MaterialTheme(
         colorScheme = if (dark) darkColorScheme(primary = Color(0xFF4FD1C5)) else lightColorScheme(primary = Color(0xFF0E7C74)),
-        content = content,
+        content = { Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() } },
     )
 }
 

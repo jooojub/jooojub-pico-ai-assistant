@@ -32,6 +32,9 @@ class Agent:
         self._interval = interval
         self._default_mode = default_mode        # "eyes" | "monitor" | None
         self._default_theme = default_theme      # "minimal" | "gauge" | None
+        self._eyes_style: Optional[str] = None   # "original" | "round" | "oval" | "cat" | None
+        self._alert_action = "monitor"           # "monitor" | "face"
+        self._worried = False                    # worried face currently shown on the Pico
         self._reconnect_interval = reconnect_interval
         self._log = log
         self._alerts = alerts
@@ -78,9 +81,17 @@ class Agent:
         theme_changed = (st.default_theme or None) != self._default_theme
         self._default_mode = st.default_mode or None
         self._default_theme = st.default_theme or None
+        style_changed = (st.eyes_style or None) != self._eyes_style
+        self._eyes_style = st.eyes_style or None
+        old_action, self._alert_action = self._alert_action, st.alert_action
         self._watchers = watchers_mod.build(st.watch_docker, st.watch_systemd, docker_socket)
         self._problems = []
         self._last_watch = 0.0
+        if self._bridge.is_connected and style_changed and self._eyes_style:
+            self._bridge.cmd_face(self._eyes_style)
+        if self._active and old_action != self._alert_action and self._bridge.is_connected:
+            self._clear_view(old_action)
+            self._show_alert(self._active[0])
         if self._bridge.is_connected and not self._active:
             if theme_changed and self._default_theme:
                 self._bridge.cmd_theme(self._default_theme)
@@ -106,6 +117,9 @@ class Agent:
 
     # -- internals -----------------------------------------------------
     def _sync_pico(self) -> None:
+        self._worried = False                     # a rebooted Pico starts calm
+        if self._eyes_style:
+            self._bridge.cmd_face(self._eyes_style)
         if self._default_theme:
             self._bridge.cmd_theme(self._default_theme)
         if self._default_mode:
@@ -117,11 +131,24 @@ class Agent:
             self._push(stats)
 
     def _show_alert(self, alert: Alert) -> None:
-        """Bring the monitor up on the page that explains the alert."""
+        """Show the alert: worried face, or the monitor page that explains it."""
+        if self._alert_action == "face":
+            if not self._worried:
+                self._worried = self._bridge.cmd_worry(True)
+            return
         self._bridge.cmd_mode("monitor")
         self._bridge.cmd_page(alert.page)
         self._page = alert.page
         self._last_rotate = time.monotonic()
+
+    def _clear_view(self, action: str) -> None:
+        """Undo what _show_alert did, once nothing is wrong any more."""
+        if action == "face":
+            if self._worried:
+                self._bridge.cmd_worry(False)
+                self._worried = False
+        elif self._default_mode:
+            self._bridge.cmd_mode(self._default_mode)
 
     def _evaluate(self, stats: Stats) -> None:
         if self._watchers and time.monotonic() - self._last_watch >= self._watch_interval:
@@ -146,9 +173,8 @@ class Agent:
             self._log(f"[alert] cleared: {k}")
         if new and self._bridge.is_connected:
             self._show_alert(new[0])
-        elif cleared and not active:
-            if self._default_mode and self._bridge.is_connected:
-                self._bridge.cmd_mode(self._default_mode)
+        elif cleared and not active and self._bridge.is_connected:
+            self._clear_view(self._alert_action)
 
     def _rotate_page(self) -> None:
         if (self._rotate > 0 and not self._active and self._default_mode != "eyes"

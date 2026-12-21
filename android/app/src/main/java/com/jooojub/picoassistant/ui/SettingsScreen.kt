@@ -1,6 +1,8 @@
 package com.jooojub.picoassistant.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -38,6 +40,8 @@ fun SettingsScreen(api: PicoApi, onUnauthorized: () -> Unit, modifier: Modifier 
         var rotate by remember(s) { mutableStateOf(s.rotateSeconds.toString()) }
         var mode by remember(s) { mutableStateOf(s.defaultMode) }
         var theme by remember(s) { mutableStateOf(s.defaultTheme) }
+        var eyes by remember(s) { mutableStateOf(s.eyesStyle) }
+        var alertAction by remember(s) { mutableStateOf(s.alertAction) }
         var docker by remember(s) { mutableStateOf(s.watchDocker.joinToString(", ")) }
         var systemd by remember(s) { mutableStateOf(s.watchSystemd.joinToString(", ")) }
 
@@ -55,6 +59,13 @@ fun SettingsScreen(api: PicoApi, onUnauthorized: () -> Unit, modifier: Modifier 
             Text("시작 테마")
             Choice(listOf("" to "그대로", "minimal" to "미니멀", "gauge" to "게이지"), theme) { theme = it }
         }
+        Section("눈 모드") {
+            Text("눈 모양")
+            Choice(listOf("" to "그대로", "original" to "원본", "round" to "둥근 점", "oval" to "타원", "cat" to "고양이 입"),
+                eyes) { eyes = it }
+            Text("알림이 오면")
+            Choice(listOf("monitor" to "모니터로 전환", "face" to "걱정 표정"), alertAction) { alertAction = it }
+        }
         Section("서비스 감시 (쉼표로 구분)") {
             OutlinedTextField(docker, { docker = it }, Modifier.fillMaxWidth(), label = { Text("Docker 컨테이너") })
             OutlinedTextField(systemd, { systemd = it }, Modifier.fillMaxWidth(), label = { Text("systemd 유닛") })
@@ -63,7 +74,7 @@ fun SettingsScreen(api: PicoApi, onUnauthorized: () -> Unit, modifier: Modifier 
             fun names(t: String) = t.split(",").map { it.trim() }.filter { it.isNotEmpty() }
             val n = listOf(cpu, mem, disk, temp, sustain, rotate).map { it.toIntOrNull() }
             if (n.any { it == null }) { message = "숫자를 확인해 주세요"; return@Button }
-            val next = PicoSettings(n[0]!!, n[1]!!, n[2]!!, n[3]!!, n[4]!!, n[5]!!, mode, theme, names(docker), names(systemd))
+            val next = PicoSettings(n[0]!!, n[1]!!, n[2]!!, n[3]!!, n[4]!!, n[5]!!, mode, theme, eyes, alertAction, names(docker), names(systemd))
             scope.launch {
                 try { loaded = api.saveSettings(next); message = "저장했습니다" } catch (e: Exception) { fail(e) }
             }
@@ -103,9 +114,10 @@ private fun NumberField(label: String, value: String, onChange: (String) -> Unit
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Choice(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { (v, label) -> FilterChip(selected == v, { onSelect(v) }, { Text(label) }) }
     }
 }

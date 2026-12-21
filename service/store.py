@@ -104,6 +104,8 @@ class Settings:
     rotate_seconds: int = 0
     default_mode: str = ""            # "" | "eyes" | "monitor"
     default_theme: str = ""           # "" | "minimal" | "gauge"
+    eyes_style: str = ""              # "" | "original" | "round" | "oval" | "cat"
+    alert_action: str = "monitor"     # on an alert: "monitor" = jump to the dashboard, "face" = worried face
     watch_docker: List[str] = field(default_factory=list)
     watch_systemd: List[str] = field(default_factory=list)
 
@@ -127,6 +129,8 @@ def env_defaults(env) -> Settings:
         alert_sustain=num("ALERT_SUSTAIN", 3), rotate_seconds=num("ROTATE_SECONDS", 0),
         default_mode=env.get("PICO_DEFAULT_MODE", "") or "",
         default_theme=env.get("PICO_DEFAULT_THEME", "") or "",
+        eyes_style=env.get("PICO_EYES_STYLE", "") or "",
+        alert_action="face" if env.get("ALERT_ACTION") == "face" else "monitor",
         watch_docker=names("WATCH_DOCKER"), watch_systemd=names("WATCH_SYSTEMD"),
     )
 

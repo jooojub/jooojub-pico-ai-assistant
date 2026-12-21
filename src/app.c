@@ -3,6 +3,7 @@
 #include "LCD_1in3.h"
 #include "GUI_Paint.h"
 #include "monitor.h"
+#include "face.h"
 #include "net.h"
 #include <stdlib.h>
 #include <string.h>
@@ -86,7 +87,7 @@ static char g_happy_text[256] = "Hello! I am your AI assistant. Nice to meet you
 /* Serial command state — shared between parser and main loop */
 typedef enum {
     CMD_NONE, CMD_TALK, CMD_LOVE, CMD_HAPPY, CMD_IDLE,
-    CMD_MODE_EYES, CMD_MODE_MONITOR, CMD_PAGE, CMD_THEME
+    CMD_MODE_EYES, CMD_MODE_MONITOR, CMD_PAGE, CMD_THEME, CMD_FACE, CMD_WORRY
 } PendingCmd;
 static volatile PendingCmd g_pending_cmd = CMD_NONE;
 static char g_pending_arg[256] = {0};
@@ -94,6 +95,7 @@ static char g_pending_arg[256] = {0};
 /* Monitor data bookkeeping (written by poll_serial, read by main loop) */
 static uint32_t g_last_stats_ms = 0;
 static int      g_stats_dirty   = 0;
+static int      g_worried       = 0;   /* WORRY 1: idle face shows the worried expression */
 
 /* ------------------------------------------------------------------ */
 /* Integer sqrt (Babylonian)                                           */
@@ -250,19 +252,37 @@ static void draw_speech_bubble(void) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Face: the original look is drawn by the legacy code above, every    */
+/* other style by face.c. WORRIED always goes through face.c.          */
+/* ------------------------------------------------------------------ */
+static void draw_face(FaceExpr ex, int heart_on) {
+    if (face_style() != FACE_ORIGINAL || ex == EXPR_WORRIED) {
+        face_draw(ex, heart_on);
+        return;
+    }
+    switch (ex) {
+    case EXPR_BLINK:     draw_eyes_closed(); draw_mouth_closed(); break;
+    case EXPR_HAPPY:     draw_eyes_happy();  draw_mouth_closed(); break;
+    case EXPR_LOVE:      draw_eyes_open(); draw_mouth_closed(); draw_shy();
+                         if (heart_on) fill_heart(HEART_X, HEART_Y, HEART_S, RED);
+                         break;
+    case EXPR_TALK_OPEN: draw_eyes_open(); draw_mouth_open();   break;
+    default:             draw_eyes_open(); draw_mouth_closed(); break;
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /* Redraw helpers                                                      */
 /* ------------------------------------------------------------------ */
 static void redraw_idle(int eyes_open) {
     Paint_Clear(BLACK);
-    if (eyes_open) draw_eyes_open(); else draw_eyes_closed();
-    draw_mouth_closed();
+    draw_face(g_worried ? EXPR_WORRIED : (eyes_open ? EXPR_IDLE : EXPR_BLINK), 0);
     LCD_1IN3_Display(g_img);
 }
 
 static void redraw_talk(int open, int scroll_off) {
     Paint_Clear(BLACK);
-    draw_eyes_open();
-    if (open) draw_mouth_open(); else draw_mouth_closed();
+    draw_face(open ? EXPR_TALK_OPEN : EXPR_IDLE, 0);
 
     draw_speech_bubble();
 
@@ -291,17 +311,13 @@ static void redraw_talk(int open, int scroll_off) {
 
 static void redraw_love(int heart_on) {
     Paint_Clear(BLACK);
-    draw_eyes_open();
-    draw_mouth_closed();
-    draw_shy();
-    if (heart_on) fill_heart(HEART_X, HEART_Y, HEART_S, RED);
+    draw_face(EXPR_LOVE, heart_on);
     LCD_1IN3_Display(g_img);
 }
 
 static void redraw_happy(int scroll_off) {
     Paint_Clear(BLACK);
-    draw_eyes_happy();
-    draw_mouth_closed();
+    draw_face(EXPR_HAPPY, 0);
 
     draw_speech_bubble();
 
@@ -335,6 +351,8 @@ static void redraw_happy(int scroll_off) {
 /*   MODE EYES|MONITOR – switch display mode                          */
 /*   PAGE <n>      – select monitor page                              */
 /*   THEME MINIMAL|GAUGE – select monitor theme                         */
+/*   FACE ORIGINAL|ROUND|OVAL|CAT – select the eyes-mode look          */
+/*   WORRY 0|1     – show / clear the worried face (server alert)       */
 /*   STATS <cpu%> <mem%> <disk%> <tempC> <fanRPM> <uptime_s>          */
 /*                 – server metrics (-1 = not available)              */
 /*   WIFICFG\t<ssid>\t<pass>\t<host>\t<port>\t<token>  – save WiFi settings */
@@ -362,6 +380,12 @@ static void handle_line(char *buf) {
     } else if (strncmp(buf, "THEME ", 6) == 0) {
         strncpy(g_pending_arg, buf + 6, sizeof(g_pending_arg) - 1);
         g_pending_cmd = CMD_THEME;
+    } else if (strncmp(buf, "FACE ", 5) == 0) {
+        strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
+        g_pending_cmd = CMD_FACE;
+    } else if (strncmp(buf, "WORRY ", 6) == 0) {
+        strncpy(g_pending_arg, buf + 6, sizeof(g_pending_arg) - 1);
+        g_pending_cmd = CMD_WORRY;
     } else if (strncmp(buf, "STATS ", 6) == 0) {
         MonStats st;
         unsigned up = 0;
@@ -432,8 +456,7 @@ void app_run(void) {
     DEV_KEY_Config(JOY_LEFT);
     DEV_KEY_Config(JOY_RIGHT);
 
-    draw_eyes_open();
-    draw_mouth_closed();
+    draw_face(EXPR_IDLE, 0);
     LCD_1IN3_Display(g_img);
     printf("READY\n");
     net_init(handle_line);
@@ -616,6 +639,14 @@ void app_run(void) {
             } else if (cmd == CMD_THEME) {
                 if (strcasecmp(g_pending_arg, "MINIMAL") == 0)    { monitor_set_theme(0); mon_redraw = 1; }
                 else if (strcasecmp(g_pending_arg, "GAUGE") == 0) { monitor_set_theme(1); mon_redraw = 1; }
+            } else if (cmd == CMD_FACE || cmd == CMD_WORRY) {
+                if (cmd == CMD_FACE) {
+                    int st = face_style_from_name(g_pending_arg);
+                    if (st >= 0) face_set_style(st);
+                } else {
+                    g_worried = atoi(g_pending_arg) != 0;
+                }
+                if (mode == MODE_EYES && state == STATE_IDLE) { blinking = idle_ms = 0; redraw_idle(1); }
             } else if (cmd == CMD_MODE_EYES) {
                 mode = MODE_EYES;
                 state = STATE_IDLE;

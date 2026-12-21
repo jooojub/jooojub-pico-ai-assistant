@@ -25,6 +25,7 @@ add_executable(main
     main.c
     src/app.c
     src/monitor.c
+    src/face.c
     src/gfx.c
     src/aafont.c
     src/net.c

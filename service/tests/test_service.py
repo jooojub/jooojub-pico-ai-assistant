@@ -498,5 +498,57 @@ class ApiAuthTest(unittest.TestCase):
             self.assertEqual(self.c.patch("/settings", json=bad, headers=self.admin).status_code, 422, bad)
 
 
+class FaceSettingsTest(unittest.TestCase):
+    def make(self, **kw):
+        b = RecBridge()
+        a = Agent(b, FixedCollector(S()), alerts=AlertEngine(Thresholds(temp=80), sustain=1),
+                  log=lambda m: None, **kw)
+        return a, b
+
+    def settings(self, **kw):
+        from store import env_defaults
+        st = env_defaults({})
+        st.alert_sustain = 1
+        for k, v in kw.items():
+            setattr(st, k, v)
+        return st
+
+    def test_style_is_sent_on_change_and_on_reconnect(self):
+        a, b = self.make()
+        a.apply_settings(self.settings(eyes_style="oval"))
+        self.assertEqual(b.calls, [("face", "oval")])
+        b.calls.clear()
+        a.handle_pico_message("READY")
+        self.assertEqual(b.calls[0], ("face", "oval"))
+
+    def test_worried_face_on_alert_instead_of_monitor(self):
+        a, b = self.make(default_mode="eyes")
+        a.apply_settings(self.settings(alert_action="face", default_mode="eyes"))
+        b.calls.clear()
+        a._evaluate(S(temp=90))
+        self.assertEqual(b.calls, [("worry", True)])           # stays in eyes mode
+        b.calls.clear()
+        a._evaluate(S(temp=90))
+        self.assertEqual(b.calls, [])                           # not re-sent every sample
+        a._evaluate(S(temp=40))
+        self.assertEqual(b.calls, [("worry", False)])
+
+    def test_switching_action_during_an_alert_moves_the_view(self):
+        a, b = self.make(default_mode="eyes")
+        a._evaluate(S(temp=90))                                 # default action: monitor
+        b.calls.clear()
+        a.apply_settings(self.settings(alert_action="face", default_mode="eyes"))
+        self.assertIn(("mode", "eyes"), b.calls)
+        self.assertEqual(b.calls[-1], ("worry", True))
+
+    def test_reboot_while_alert_active_shows_worry_again(self):
+        a, b = self.make()
+        a.apply_settings(self.settings(alert_action="face"))
+        a._evaluate(S(temp=90))
+        b.calls.clear()
+        a.handle_pico_message("READY")
+        self.assertEqual(b.calls, [("worry", True)])
+
+
 if __name__ == "__main__":
     unittest.main()

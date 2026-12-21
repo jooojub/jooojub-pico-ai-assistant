@@ -33,9 +33,10 @@ class ModelsTest {
 
     @Test fun settingsRoundTrip() {
         val json = JSONObject("""{"alert_cpu":90,"alert_mem":80,"alert_disk":95,"alert_temp":75,"alert_sustain":3,
-            "rotate_seconds":10,"default_mode":"eyes","default_theme":"","watch_docker":["plex"],"watch_systemd":[]}""")
+            "rotate_seconds":10,"default_mode":"eyes","default_theme":"","eyes_style":"oval","alert_action":"face","watch_docker":["plex"],"watch_systemd":[]}""")
         val s = PicoSettings.parse(json)
         assertEquals(listOf("plex"), s.watchDocker)
+        assertEquals("oval", s.eyesStyle); assertEquals("face", s.alertAction)
         val back = PicoSettings.parse(s.toJson())
         assertEquals(s, back)
     }

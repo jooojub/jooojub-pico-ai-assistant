@@ -7,6 +7,9 @@ services:
       # The API has no authentication yet: keep it on localhost unless you
       # put it behind a trusted network (API_BIND=0.0.0.0).
       - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
+      # Same API for the phone app (PUBLIC_URL points here). Needs the X-API-Key header on
+      # every route. Forward this port on the router only if you want access from outside.
+      - "${APP_BIND:-0.0.0.0}:${APP_PORT:-18000}:8000"
       # WiFi listener for a Pico W (active when PICO_TOKEN is set, see pico_setup.py).
       # Reachable from the LAN by design: it only accepts the Pico's token.
       - "${NET_BIND:-0.0.0.0}:${NET_PORT:-8765}:8765"
