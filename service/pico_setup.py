@@ -2,7 +2,9 @@
 """
 Helper for the WiFi link of a Pico W.
 
-  python pico_setup.py token              # create PICO_TOKEN in service/.env (once)
+  python pico_setup.py token              # create PICO_TOKEN and ADMIN_KEY in service/.env (once)
+  python pico_setup.py pair               # show a one-time QR for the Android app
+  python pico_setup.py devices            # list paired apps  (revoke <id> removes one)
   python pico_setup.py wifi --ssid HOME   # store WiFi + server address on the Pico
   python pico_setup.py status             # link state as seen by the agent
   python pico_setup.py clear              # erase the settings stored on the Pico
@@ -37,10 +39,24 @@ def lan_ip() -> str:
         s.close()
 
 
+def env_value(name: str) -> str:
+    """$NAME, else NAME from service/.env."""
+    if os.getenv(name):
+        return os.environ[name]
+    try:
+        with open(ENV_FILE) as f:
+            for line in f:
+                if line.startswith(name + "="):
+                    return line.split("=", 1)[1].strip()
+    except FileNotFoundError:
+        pass
+    return ""
+
+
 def call(api: str, method: str, path: str, body=None):
     data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(api + path, data=data, method=method,
-                                 headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json", "X-API-Key": env_value("ADMIN_KEY")}
+    req = urllib.request.Request(api + path, data=data, method=method, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return json.loads(r.read() or b"{}")
@@ -56,16 +72,41 @@ def cmd_token(_args) -> None:
     if os.path.exists(ENV_FILE):
         with open(ENV_FILE) as f:
             lines = f.read().splitlines()
-        if any(l.startswith("PICO_TOKEN=") and l.split("=", 1)[1] for l in lines):
-            print(f"PICO_TOKEN already set in {ENV_FILE} (left unchanged).")
-            return
-        lines = [l for l in lines if not l.startswith("PICO_TOKEN=")]
-    lines.append("PICO_TOKEN=" + secrets.token_urlsafe(24))
+    wrote = []
+    for name, nbytes in (("PICO_TOKEN", 24), ("ADMIN_KEY", 32)):
+        if not any(l.startswith(name + "=") and l.split("=", 1)[1] for l in lines):
+            lines = [l for l in lines if not l.startswith(name + "=")]
+            lines.append(f"{name}=" + secrets.token_urlsafe(nbytes))
+            wrote.append(name)
+    if not wrote:
+        print(f"PICO_TOKEN and ADMIN_KEY already set in {ENV_FILE} (left unchanged).")
+        return
     fd = os.open(ENV_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write("\n".join(lines) + "\n")
-    print(f"Wrote a new PICO_TOKEN to {ENV_FILE}.")
-    print("Restart the agent so it starts listening:  docker compose up -d")
+    print(f"Wrote new {', '.join(wrote)} to {ENV_FILE}.")
+    print("Restart the agent to pick them up:  docker compose up -d")
+
+
+def cmd_pair(args) -> None:
+    res = call(args.api, "POST", "/pair/start", {"url": args.url} if args.url else {})
+    if res.get("qr"):
+        print(res["qr"])
+    print(f"Scan with the app within {res['expires_in']} s."
+          + ("  (Also shown on the Pico screen.)" if res.get("shown_on_pico") else ""))
+    if not res.get("qr"):
+        print("Install `segno` for a terminal QR (pip install segno); the app link is:")
+    print(res["uri"])
+
+
+def cmd_devices(args) -> None:
+    for d in call(args.api, "GET", "/devices")["devices"]:
+        print(f"{d['id']}  {d['name']}")
+
+
+def cmd_revoke(args) -> None:
+    call(args.api, "DELETE", f"/devices/{args.id}")
+    print(f"Revoked {args.id}.")
 
 
 def cmd_wifi(args) -> None:
@@ -95,6 +136,13 @@ def main() -> None:
     p.add_argument("--api", default=os.getenv("PICO_API", "http://127.0.0.1:8000"))
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("token").set_defaults(fn=cmd_token)
+    pr = sub.add_parser("pair")
+    pr.add_argument("--url", help="app-facing address (default: PUBLIC_URL of the agent)")
+    pr.set_defaults(fn=cmd_pair)
+    sub.add_parser("devices").set_defaults(fn=cmd_devices)
+    rv = sub.add_parser("revoke")
+    rv.add_argument("id")
+    rv.set_defaults(fn=cmd_revoke)
     w = sub.add_parser("wifi")
     w.add_argument("--ssid", required=True)
     w.add_argument("--host", help="this server's LAN address (default: auto-detect)")

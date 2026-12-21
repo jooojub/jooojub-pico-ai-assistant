@@ -24,7 +24,11 @@ class _UnixHTTP(http.client.HTTPConnection):
     def connect(self) -> None:
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(self.timeout)
-        self.sock.connect(self._path)
+        try:
+            self.sock.connect(self._path)
+        except OSError:
+            self.sock.close()
+            raise
 
 
 class DockerWatcher:
@@ -95,12 +99,17 @@ class SystemdWatcher:
         return problems
 
 
+def build(docker: List[str], systemd: List[str], socket_path: str = "/var/run/docker.sock") -> list:
+    out = []
+    if docker:
+        out.append(DockerWatcher(list(docker), socket_path))
+    if systemd:
+        out.append(SystemdWatcher(list(systemd)))
+    return out
+
+
 def from_env(env) -> list:
     def names(var):
         return [n.strip() for n in env.get(var, "").split(",") if n.strip()]
-    out = []
-    if names("WATCH_DOCKER"):
-        out.append(DockerWatcher(names("WATCH_DOCKER"), env.get("DOCKER_SOCKET", "/var/run/docker.sock")))
-    if names("WATCH_SYSTEMD"):
-        out.append(SystemdWatcher(names("WATCH_SYSTEMD")))
-    return out
+    return build(names("WATCH_DOCKER"), names("WATCH_SYSTEMD"),
+                 env.get("DOCKER_SOCKET", "/var/run/docker.sock"))

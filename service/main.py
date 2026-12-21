@@ -20,6 +20,11 @@ Environment (all optional, flags win):
   ROTATE_SECONDS     auto-advance monitor pages every N seconds (0 = off)
   WATCH_DOCKER       comma list of container names to watch (needs the docker socket)
   WATCH_SYSTEMD      comma list of systemd units to watch (native run only)
+  ADMIN_KEY          master API key (X-API-Key); pairing mints per-device tokens
+  PUBLIC_URL         address the app uses to reach this API; goes into the pairing QR
+  DATA_DIR           where paired devices and app settings are saved (default ./data)
+  PICO_QR=1          show the pairing QR on the Pico screen (needs the QR firmware)
+  API_DOCS=1         serve /docs (off by default)
   DISK_PATH          filesystem to report disk usage for (default /)
   HOST_PROC          alternate /proc for psutil (Docker: /host/proc)
 """
@@ -30,9 +35,11 @@ import os
 import uvicorn
 
 import api
+import auth as authmod
 import watchers
 from agent import Agent
 from alerts import AlertEngine, Thresholds
+from store import DeviceStore, SettingsStore, env_defaults
 from collector import Collector
 from net_bridge import LinkGroup, NetBridge
 from serial_bridge import SerialBridge
@@ -67,18 +74,33 @@ def main() -> None:
         disk_path=os.getenv("DISK_PATH", "/"),
         proc_path=os.getenv("HOST_PROC") or None,
     )
-    agent = Agent(bridge, collector, interval=args.interval, default_mode=args.default_mode,
-                  default_theme=args.default_theme,
-                  alerts=AlertEngine(Thresholds.from_env(),
-                                     sustain=int(os.getenv("ALERT_SUSTAIN", "3"))),
-                  watchers=watchers.from_env(os.environ),
-                  rotate_seconds=float(os.getenv("ROTATE_SECONDS", "0")))
+    data_dir = os.getenv("DATA_DIR", "./data")
+    defaults = env_defaults(os.environ)
+    # flags beat env for the mode/theme defaults, saved app settings beat both
+    defaults.default_mode = args.default_mode or defaults.default_mode
+    defaults.default_theme = args.default_theme or defaults.default_theme
+    settings_store = SettingsStore(data_dir, defaults)
+    st = settings_store.get()
+    agent = Agent(bridge, collector, interval=args.interval,
+                  default_mode=st.default_mode or None, default_theme=st.default_theme or None,
+                  alerts=AlertEngine(Thresholds(), sustain=st.alert_sustain))
+    agent.apply_settings(st, os.getenv("DOCKER_SOCKET", "/var/run/docker.sock"))
     bridge.set_message_handler(agent.handle_pico_message)
 
     api.bridge = bridge
     api.agent = agent
     api.net_token = token
     api.net_port = net_link.port if net_link else None
+    devices = DeviceStore(data_dir)
+    admin_key = os.getenv("ADMIN_KEY", "")
+    api.devices = devices
+    api.auth = authmod.Auth(admin_key, devices)
+    api.settings_store = settings_store
+    api.public_url = os.getenv("PUBLIC_URL", "")
+    api.qr_on_pico = os.getenv("PICO_QR") == "1"
+    if not admin_key and not devices.list():
+        print("[auth] ADMIN_KEY not set and no paired devices: every API route will answer 401 "
+              "(run `python pico_setup.py token`, then restart)")
 
     agent.start()  # connects (and reconnects) to the Pico by itself
     try:

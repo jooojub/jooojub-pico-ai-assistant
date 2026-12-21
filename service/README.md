@@ -179,9 +179,33 @@ Text lines ending in `\n`. `-1` means "not available".
 | WiFi only | `AUTH <token>` → `OK` | handshake when the Pico connects |
 | Host → Pico | `TALK <text>` / `HAPPY <text>` / `LOVE` / `IDLE` | face animations (eyes mode only) |
 
+## Authentication and app pairing
+
+Every route except `/health` and `/pair/redeem` needs an `X-API-Key` header: the
+server's `ADMIN_KEY` (generated into `service/.env` by `python pico_setup.py token`,
+mode 600) or a per-device token minted by pairing. Device tokens are stored only as
+SHA-256 hashes in the `pico-data` volume and can be revoked one by one.
+
+```bash
+python pico_setup.py pair         # prints a QR for the Android app (valid 120 s, single use)
+python pico_setup.py devices      # list paired apps
+python pico_setup.py revoke <id>
+```
+
+Set `PUBLIC_URL` (e.g. `https://pico.example.com`, or your Tailscale name) so the QR
+carries the address the phone should use. Keep the API on `127.0.0.1` and publish it
+through your reverse proxy or `tailscale serve`, which also gives you TLS; the agent
+itself speaks plain HTTP. With `PICO_QR=1` the QR is also drawn on the Pico screen
+(needs the QR firmware, which sends the line `QR <seconds> <text>`, and `QR 0` to hide it).
+`/docs` is off unless `API_DOCS=1`.
+
+Settings the app can change (`GET/PATCH /settings`: alert limits, sustain, page
+rotation, default mode/theme, watched containers/units) are saved in the volume and win
+over the environment variables above, which then only provide the defaults.
+
 ## REST API
 
-Base URL `http://localhost:8000` — interactive docs at `/docs`.
+Base URL `http://localhost:8000`. Send `-H "X-API-Key: $ADMIN_KEY"` with every call below except `/health`.
 
 ```bash
 curl localhost:8000/health                      # {"status":"ok","pico_connected":true}
@@ -201,6 +225,10 @@ curl -X POST localhost:8000/idle
 | `GET /stats` | — | `503` until the first sample |
 | `POST /mode` | `{"mode": "eyes"\|"monitor"}` | |
 | `POST /page` | `{"page": 0..2}` | |
+| `GET/PATCH /settings` | partial settings object | saved and applied immediately |
+| `POST /pair/start`, `POST /pair/cancel` | optional `{url}` | show / cancel the pairing QR |
+| `POST /pair/redeem` | `{code, name}` | no key needed; returns the device token once |
+| `GET /devices`, `DELETE /devices/{id}` | — | paired apps |
 | `GET /alerts` | — | active alerts, thresholds, watcher status |
 | `GET /net` | — | USB/WiFi link state; never includes secrets |
 | `POST /wifi` | `{"ssid","password","host","port"?}` | writes settings to the Pico (use `pico_setup.py`) |

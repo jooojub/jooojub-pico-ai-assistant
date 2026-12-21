@@ -399,5 +399,104 @@ class WatcherTest(unittest.TestCase):
         self.assertEqual(ws[0].containers, ["a", "b"])
 
 
+class ApiAuthTest(unittest.TestCase):
+    """Auth, pairing and settings through the real FastAPI app (no hardware)."""
+
+    def setUp(self):
+        import tempfile
+        from fastapi.testclient import TestClient
+        import api
+        import auth as authmod
+        from store import DeviceStore, SettingsStore, env_defaults
+        self.api, self.authmod = api, authmod
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bridge = RecBridge()
+        self.bridge.fully_connected = True
+        agent = Agent(self.bridge, FixedCollector(S()), alerts=AlertEngine(Thresholds(), sustain=1),
+                      log=lambda m: None)
+        self.agent = agent
+        self.devices = DeviceStore(self.tmp.name)
+        api.bridge, api.agent = self.bridge, agent
+        api.devices = self.devices
+        api.auth = authmod.Auth("admin-secret", self.devices)
+        api.settings_store = SettingsStore(self.tmp.name, env_defaults({}))
+        api.public_url = "https://pico.example.com"
+        api.qr_on_pico = True
+        api.pairing = authmod.Pairing(ttl=120)
+        self.c = TestClient(api.app)
+        self.admin = {"X-API-Key": "admin-secret"}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_routes_need_a_key_but_health_is_open(self):
+        self.assertEqual(self.c.get("/health").status_code, 200)
+        for path in ("/stats", "/alerts", "/settings", "/devices", "/net"):
+            self.assertEqual(self.c.get(path).status_code, 401, path)
+            self.assertEqual(self.c.get(path, headers={"X-API-Key": "nope"}).status_code, 401, path)
+        self.assertEqual(self.c.post("/mode", json={"mode": "eyes"}).status_code, 401)
+        self.assertEqual(self.c.post("/wifi/clear").status_code, 401)
+        self.assertEqual(self.c.get("/docs").status_code, 404)
+        self.assertEqual(self.c.get("/devices", headers=self.admin).status_code, 200)
+
+    def test_no_admin_key_configured_still_rejects(self):
+        self.api.auth = self.authmod.Auth("", self.devices)
+        self.assertEqual(self.c.get("/devices", headers={"X-API-Key": ""}).status_code, 401)
+
+    def test_pair_flow_and_revoke(self):
+        r = self.c.post("/pair/start", json={}, headers=self.admin).json()
+        self.assertTrue(r["uri"].startswith("picoassistant://pair?u=https%3A%2F%2Fpico.example.com&c="))
+        code = r["uri"].rsplit("c=", 1)[1]
+        self.assertTrue(r["shown_on_pico"])
+        self.assertEqual(self.bridge.calls[-1], ("qr", r["uri"], 120))
+        red = self.c.post("/pair/redeem", json={"code": code.lower(), "name": "Pixel"})
+        self.assertEqual(red.status_code, 200)
+        token = red.json()["token"]
+        self.assertEqual(self.bridge.calls[-1], ("qr_off",))
+        # the device token works, the code does not work twice
+        self.assertEqual(self.c.get("/devices", headers={"X-API-Key": token}).status_code, 200)
+        self.assertEqual(self.c.post("/pair/redeem", json={"code": code}).status_code, 403)
+        # only a hash is stored
+        with open(os.path.join(self.tmp.name, "devices.json")) as f:
+            self.assertNotIn(token, f.read())
+        self.assertEqual(oct(os.stat(os.path.join(self.tmp.name, "devices.json")).st_mode & 0o777), "0o600")
+        dev = self.c.get("/devices", headers=self.admin).json()["devices"][0]
+        self.assertEqual(dev["name"], "Pixel")
+        self.assertEqual(self.c.delete(f"/devices/{dev['id']}", headers=self.admin).status_code, 200)
+        self.assertEqual(self.c.get("/devices", headers={"X-API-Key": token}).status_code, 401)
+
+    def test_pairing_code_is_burned_after_too_many_guesses_and_expires(self):
+        self.c.post("/pair/start", json={}, headers=self.admin)
+        for _ in range(self.authmod.MAX_ATTEMPTS):
+            self.assertEqual(self.c.post("/pair/redeem", json={"code": "WRONGWRONG"}).status_code, 403)
+        code = self.api.pairing._code
+        self.assertIsNone(code)
+        p = self.authmod.Pairing(ttl=0.01)
+        c = p.start()
+        time.sleep(0.05)
+        self.assertFalse(p.redeem(c))
+
+    def test_pair_start_requires_public_url(self):
+        self.api.public_url = ""
+        self.assertEqual(self.c.post("/pair/start", json={}, headers=self.admin).status_code, 409)
+
+    def test_settings_patch_persists_and_applies(self):
+        r = self.c.patch("/settings", json={"alert_temp": 70, "rotate_seconds": 15,
+                                            "default_mode": "eyes", "watch_docker": ["plex"]},
+                         headers=self.admin)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.agent._alerts.thresholds.temp, 70)
+        self.assertEqual(self.agent._rotate, 15)
+        self.assertIn(("mode", "eyes"), self.bridge.calls)
+        self.assertEqual([w.name for w in self.agent._watchers], ["docker"])
+        # survives a restart of the store
+        from store import SettingsStore, env_defaults
+        again = SettingsStore(self.tmp.name, env_defaults({})).get()
+        self.assertEqual((again.alert_temp, again.watch_docker), (70, ["plex"]))
+        # bad input is rejected
+        for bad in ({"alert_cpu": 500}, {"default_mode": "weird"}, {"watch_systemd": ["a b; rm"]}):
+            self.assertEqual(self.c.patch("/settings", json=bad, headers=self.admin).status_code, 422, bad)
+
+
 if __name__ == "__main__":
     unittest.main()

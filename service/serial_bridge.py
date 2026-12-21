@@ -68,6 +68,15 @@ class CommandMixin:
     def cmd_theme(self, theme: str) -> bool:
         return self.send(f"THEME {theme.upper()}")
 
+    def cmd_qr(self, payload: str, seconds: int = 120) -> bool:
+        """Show a QR code on the Pico for `seconds` (it dismisses itself)."""
+        if "\n" in payload or "\r" in payload or len(payload) > 300:
+            return False
+        return self.send(f"QR {int(seconds)} {payload}")
+
+    def cmd_qr_off(self) -> bool:
+        return self.send("QR 0")
+
     def cmd_wifi_config(self, ssid: str, password: str, host: str, port: int, token: str) -> bool:
         """Store WiFi + server settings on the Pico (tab separated; never logged)."""
         fields = [ssid, password, host, str(int(port)), token]

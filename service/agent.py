@@ -66,6 +66,27 @@ class Agent:
         with self._lock:
             return self._latest
 
+    def apply_settings(self, st, docker_socket: str = "/var/run/docker.sock") -> None:
+        """Apply runtime settings (store.Settings) without a restart."""
+        import watchers as watchers_mod
+        if self._alerts:
+            t = self._alerts.thresholds
+            t.cpu, t.mem, t.disk, t.temp = st.alert_cpu, st.alert_mem, st.alert_disk, st.alert_temp
+            self._alerts.sustain = max(1, st.alert_sustain)
+        self._rotate = st.rotate_seconds
+        mode_changed = (st.default_mode or None) != self._default_mode
+        theme_changed = (st.default_theme or None) != self._default_theme
+        self._default_mode = st.default_mode or None
+        self._default_theme = st.default_theme or None
+        self._watchers = watchers_mod.build(st.watch_docker, st.watch_systemd, docker_socket)
+        self._problems = []
+        self._last_watch = 0.0
+        if self._bridge.is_connected and not self._active:
+            if theme_changed and self._default_theme:
+                self._bridge.cmd_theme(self._default_theme)
+            if mode_changed and self._default_mode:
+                self._bridge.cmd_mode(self._default_mode)
+
     def alert_state(self) -> dict:
         eng = self._alerts
         return {
