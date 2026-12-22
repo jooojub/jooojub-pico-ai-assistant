@@ -41,6 +41,8 @@ class PicoApi(baseUrl: String, private val token: String?) {
     suspend fun health(): Boolean = call("GET", "/health").optBoolean("pico_connected")
     suspend fun settings() = PicoSettings.parse(call("GET", "/settings"))
     suspend fun saveSettings(s: PicoSettings) = PicoSettings.parse(call("PATCH", "/settings", s.toJson()))
+    /** Changes only the eye style; the agent applies it right away. */
+    suspend fun setEyes(style: String) { call("PATCH", "/settings", JSONObject().put("eyes_style", style)) }
     suspend fun mode(m: String) { call("POST", "/mode", JSONObject().put("mode", m)) }
     suspend fun theme(t: String) { call("POST", "/theme", JSONObject().put("theme", t)) }
     suspend fun page(p: Int) { call("POST", "/page", JSONObject().put("page", p)) }
