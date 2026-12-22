@@ -522,6 +522,34 @@ class ApiAuthTest(unittest.TestCase):
             self.assertEqual(self.c.patch("/settings", json=bad, headers=self.admin).status_code, 422, bad)
 
 
+class ScreenTest(unittest.TestCase):
+    # 4x1: three red pixels, one blue
+    LINES = ["SHOT BEGIN 4 1", "SHOT D gfgA", "SHOT D AAAf", "SHOT END 6"]
+
+    def grab(self, lines, ok=True):
+        logged = []
+        a = Agent(RecBridge(), FixedCollector(S()), log=logged.append)
+        png = a.screen.grab(lambda: [a.handle_pico_message(l) for l in lines] and ok, timeout=0.05)
+        self.assertEqual(logged, [])
+        return png
+
+    def test_png(self):
+        import struct, zlib
+        png = self.grab(self.LINES)
+        self.assertEqual(struct.unpack(">II", png[16:24]), (4, 1))
+        i = png.index(b"IDAT")
+        raw = zlib.decompress(png[i + 4:i + 4 + struct.unpack(">I", png[i - 4:i])[0]])
+        self.assertEqual(raw, b"\0" + b"\xff\0\0" * 3 + b"\0\0\xff")
+
+    def test_damage_is_reported(self):
+        from screen import ScreenError
+        L = self.LINES
+        for lines in ([L[0], L[1], L[3]], L[:3], [L[0], "SHOT D !!", L[3]], L[1:],
+                      ["SHOT BEGIN 5 1"] + L[1:], ["SHOT BEGIN 3 1"] + L[1:]):
+            with self.assertRaises(ScreenError):
+                self.grab(lines)
+
+
 class WifiStateTest(unittest.TestCase):
     def make(self):
         b = RecBridge()

@@ -180,6 +180,8 @@ Text lines ending in `\n`. `-1` means "not available".
 | Host → Pico | `WORRY 1` / `WORRY 0` | show / clear the worried face (server alert) |
 | Host → Pico | `WIFICFG<TAB>ssid<TAB>pass<TAB>host<TAB>port<TAB>token` | store WiFi settings (never echoed) |
 | Host → Pico | `WIFICLEAR` / `WIFI STATUS` | erase settings / print link state |
+| Host → Pico | `SCREEN` | request a screenshot |
+| Pico → Host | `SHOT BEGIN <w> <h>`, `SHOT D <base64>` ..., `SHOT END <bytes>` | run-length coded RGB565, see `src/shot.h` |
 | Host → Pico | `WIFI SCAN` | list the 2.4 GHz networks the Pico sees |
 | Pico → Host | `SCAN <rssi> <0\|1> <ssid>` ..., `SCAN END <n>` or `SCAN FAIL` | scan result (1 = secured) |
 | Pico → Host | `NET <state>` | WiFi state changes (`joining`, `online <ip>`, `backoff`, ...) |
@@ -239,6 +241,7 @@ curl -X POST localhost:8000/idle
 | `GET /devices`, `DELETE /devices/{id}` | — | paired apps |
 | `GET /alerts` | — | active alerts, thresholds, watcher status |
 | `GET /net` | — | active link, WiFi state and last failure reason; never includes secrets |
+| `GET /screen` | — | PNG of what the Pico display shows right now |
 | `POST /wifi/scan` | — | networks the Pico can see, strongest first (takes a few seconds) |
 | `POST /wifi` | `{"ssid","password","host","port"?}` | writes settings to the Pico (use `pico_setup.py`) |
 | `POST /wifi/clear` | — | |

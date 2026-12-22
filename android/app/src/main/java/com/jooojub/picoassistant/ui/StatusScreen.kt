@@ -1,20 +1,31 @@
 package com.jooojub.picoassistant.ui
 
+import android.graphics.BitmapFactory
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.jooojub.picoassistant.data.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun StatusScreen(api: PicoApi, url: String, onUnauthorized: () -> Unit, modifier: Modifier = Modifier) {
@@ -23,6 +34,7 @@ fun StatusScreen(api: PicoApi, url: String, onUnauthorized: () -> Unit, modifier
     var alerts by remember { mutableStateOf<AlertState?>(null) }
     var net by remember { mutableStateOf<NetState?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var controls by remember { mutableIntStateOf(0) }     // bumped after a command: reload the picture
     val scope = rememberCoroutineScope()
 
     // Poll only while the app is on screen.
@@ -40,7 +52,7 @@ fun StatusScreen(api: PicoApi, url: String, onUnauthorized: () -> Unit, modifier
     }
 
     fun send(block: suspend () -> Unit) = scope.launch {
-        try { block(); error = null } catch (e: Exception) { if (isUnauthorized(e)) onUnauthorized() else error = describe(e) }
+        try { block(); error = null; controls++ } catch (e: Exception) { if (isUnauthorized(e)) onUnauthorized() else error = describe(e) }
     }
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).statusBarsPadding(),
@@ -72,7 +84,9 @@ fun StatusScreen(api: PicoApi, url: String, onUnauthorized: () -> Unit, modifier
             a?.watchers?.forEach { (k, v) -> Text("$k 감시: $v", style = MaterialTheme.typography.bodySmall) }
         }
 
-        Section("Pico 화면") {
+        ScreenSection(api, controls, onUnauthorized)
+
+        Section("Pico 화면 바꾸기") {
             Text("모드")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ send { api.mode("eyes") } }) { Text("눈") }
@@ -88,6 +102,43 @@ fun StatusScreen(api: PicoApi, url: String, onUnauthorized: () -> Unit, modifier
                 listOf("서버", "부하", "온도").forEachIndexed { i, n -> OutlinedButton({ send { api.page(i) } }) { Text(n) } }
             }
         }
+    }
+}
+
+/** The real Pico display; loaded on open, on refresh, and after a control was used. */
+@Composable
+private fun ScreenSection(api: PicoApi, controls: Int, onUnauthorized: () -> Unit) {
+    var image by remember { mutableStateOf<ImageBitmap?>(null) }
+    var takenAt by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var refresh by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(api, controls, refresh) {
+        loading = true
+        try {
+            if (controls > 0) delay(400)                    // let the Pico redraw first
+            val png = api.screen()
+            image = BitmapFactory.decodeByteArray(png, 0, png.size)?.asImageBitmap()
+            takenAt = SimpleDateFormat("HH:mm:ss", Locale.KOREA).format(Date())
+            error = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isUnauthorized(e)) onUnauthorized() else error = describe(e)
+        } finally {
+            loading = false
+        }
+    }
+
+    Section("지금 Pico 화면") {
+        image?.let {
+            Image(it, "Pico 화면", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)),
+                contentScale = ContentScale.Fit)
+            Text("$takenAt 기준", style = MaterialTheme.typography.bodySmall)
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        OutlinedButton(enabled = !loading, onClick = { refresh++ }) { Text(if (loading) "가져오는 중…" else "새로고침") }
     }
 }
 

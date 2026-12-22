@@ -10,6 +10,7 @@ from typing import Callable, Optional
 
 from alerts import Alert, AlertEngine
 from collector import Collector, Stats
+from screen import ScreenGrabber
 from wifi_state import WifiState
 
 
@@ -53,6 +54,7 @@ class Agent:
         self._latest: Optional[Stats] = None
         self._was_connected = False
         self.wifi = WifiState()
+        self.screen = ScreenGrabber()
         self.pico_net: Optional[str] = None      # last "NET ..." status line from the Pico
 
     # -- lifecycle -----------------------------------------------------
@@ -113,6 +115,9 @@ class Agent:
         """Bridge callback. READY means the Pico (re)booted: resync it."""
         if line.startswith("SCAN "):              # not logged: names of the neighbours' networks
             self.wifi.on_scan(line[5:])
+            return
+        if line.startswith("SHOT "):
+            self.screen.on_line(line[5:])
             return
         self._log(f"[pico] {line}")
         if line.startswith("NET "):

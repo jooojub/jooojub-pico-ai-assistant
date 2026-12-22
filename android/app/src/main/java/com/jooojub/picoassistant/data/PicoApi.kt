@@ -51,6 +51,18 @@ class PicoApi(baseUrl: String, private val token: String?) {
     suspend fun net() = NetState.parse(call("GET", "/net"))
     suspend fun scanWifi() = WifiNetwork.parseList(call("POST", "/wifi/scan", http = slowClient))
 
+    /** PNG of the Pico display. */
+    suspend fun screen(): ByteArray = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url("$base/screen").apply { token?.let { header("X-API-Key", it) } }.build()
+        slowClient.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) {
+                val detail = try { JSONObject(r.body.string()).opt("detail")?.toString() } catch (e: Exception) { null }
+                throw ApiException(r.code, detail ?: "HTTP ${r.code}")
+            }
+            r.body.bytes()
+        }
+    }
+
     /** The password is passed straight through to the Pico; the agent does not keep it. */
     suspend fun wifi(ssid: String, password: String, host: String) {
         call("POST", "/wifi", JSONObject().put("ssid", ssid).put("password", password).put("host", host))

@@ -231,6 +231,22 @@ bool net_send_line(const char *line) {
     return tcp_output(g_pcb) == ERR_OK;
 }
 
+bool net_send_wait(const char *line, int timeout_ms) {
+    static char msg[512];
+    int n = snprintf(msg, sizeof(msg), "%s\n", line);
+    if (n >= (int)sizeof(msg)) return false;
+    uint32_t start = now_ms();
+    while (g_pcb && g_state == ST_ONLINE && !g_kill) {
+        if (tcp_sndbuf(g_pcb) >= n && tcp_write(g_pcb, msg, (u16_t)n, TCP_WRITE_FLAG_COPY) == ERR_OK)
+            return tcp_output(g_pcb) == ERR_OK;
+        if (now_ms() - start > (uint32_t)timeout_ms) return false;
+        tcp_output(g_pcb);
+        cyw43_arch_poll();                      /* takes in ACKs, frees buffers */
+        sleep_ms(1);
+    }
+    return false;
+}
+
 static bool fits(const char *s, size_t cap) { return s && strlen(s) < cap; }
 
 bool net_configure(const char *ssid, const char *pass, const char *host, int port, const char *token) {

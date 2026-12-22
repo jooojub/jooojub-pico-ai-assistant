@@ -90,6 +90,9 @@ class CommandMixin:
             return False
         return self.send("WIFICFG\t" + "\t".join(fields))
 
+    def cmd_screen(self) -> bool:
+        return self.send("SCREEN")
+
     def cmd_wifi_status(self) -> bool:
         return self.send("WIFI STATUS")
 

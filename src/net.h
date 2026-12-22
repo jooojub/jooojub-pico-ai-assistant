@@ -31,6 +31,9 @@ void        net_clear_config(void);
 void        net_scan(void);
 
 bool        net_send_line(const char *line);   /* only while online */
+/* Like net_send_line() for long lines: polls the network until the line is
+ * queued or `timeout_ms` passed. Main loop only, not from a line callback. */
+bool        net_send_wait(const char *line, int timeout_ms);
 bool        net_is_online(void);
 const char *net_state_name(void);
 

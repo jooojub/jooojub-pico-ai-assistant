@@ -7,13 +7,14 @@ Run with:  uvicorn api:app --host 0.0.0.0 --port 8000
 
 import os
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
 from typing import List, Literal, Optional
 
 import auth as authmod
 from agent import Agent
 from net_bridge import LinkGroup
+from screen import ScreenBusy, ScreenError
 from store import DeviceStore, SettingsStore
 from wifi_state import ScanBusy, ScanError
 
@@ -115,6 +116,20 @@ def page(req: PageRequest):
     if not bridge.cmd_page(req.page):
         raise HTTPException(503, "Failed to send command to Pico")
     return {"sent": f"PAGE {req.page}"}
+
+
+@protected.get("/screen")
+def screen():
+    """What the Pico display shows right now, as a PNG."""
+    if not bridge or not agent:
+        raise HTTPException(503, "Bridge not initialised")
+    try:
+        png = agent.screen.grab(bridge.cmd_screen)
+    except ScreenBusy as e:
+        raise HTTPException(409, str(e))
+    except ScreenError as e:
+        raise HTTPException(503, str(e))
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @protected.get("/net")

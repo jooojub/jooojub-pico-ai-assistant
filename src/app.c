@@ -5,6 +5,7 @@
 #include "monitor.h"
 #include "face.h"
 #include "net.h"
+#include "shot.h"
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -358,8 +359,15 @@ static void redraw_happy(int scroll_off) {
 /*   WIFICFG\t<ssid>\t<pass>\t<host>\t<port>\t<token>  – save WiFi settings */
 /*   WIFICLEAR     – erase WiFi settings;  WIFI STATUS – print state    */
 /*   WIFI SCAN     – list 2.4 GHz networks (SCAN ... lines, SCAN END)   */
+/*   SCREEN        – send a screenshot (SHOT ... lines, see shot.h)       */
 /* The same lines are accepted over USB serial and the WiFi link.     */
 /* ------------------------------------------------------------------ */
+static bool g_line_from_net = false;     /* link the current line came from */
+static enum { SHOT_NO, SHOT_USB, SHOT_NET } g_shot_req = SHOT_NO;
+
+static bool shot_line_usb(const char *line) { printf("%s\n", line); return stdio_usb_connected(); }
+static bool shot_line_net(const char *line) { return net_send_wait(line, 2000); }
+
 static void handle_line(char *buf) {
     if (strncmp(buf, "TALK ", 5) == 0) {
         strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
@@ -414,9 +422,17 @@ static void handle_line(char *buf) {
         net_clear_config();
     } else if (strcmp(buf, "WIFI STATUS") == 0) {
         printf("NET %s\n", net_state_name());
+    } else if (strcmp(buf, "SCREEN") == 0) {
+        g_shot_req = g_line_from_net ? SHOT_NET : SHOT_USB;   /* sent from the main loop */
     } else if (strcmp(buf, "WIFI SCAN") == 0) {
         net_scan();
     }
+}
+
+static void handle_net_line(char *buf) {
+    g_line_from_net = true;
+    handle_line(buf);
+    g_line_from_net = false;
 }
 
 static void poll_serial(void) {
@@ -462,7 +478,7 @@ void app_run(void) {
     draw_face(EXPR_IDLE, 0);
     LCD_1IN3_Display(g_img);
     printf("READY\n");
-    net_init(handle_line);
+    net_init(handle_net_line);
 
     DisplayMode mode     = MODE_EYES;
     int mon_page         = 0;
@@ -629,6 +645,11 @@ void app_run(void) {
         /* Process any pending serial command */
         poll_serial();
         net_poll();
+        if (g_shot_req != SHOT_NO) {
+            shot_line_fn out = g_shot_req == SHOT_NET ? shot_line_net : shot_line_usb;
+            g_shot_req = SHOT_NO;
+            shot_send(g_img, LCD_1IN3_WIDTH, LCD_1IN3_HEIGHT, out);
+        }
         if (g_pending_cmd != CMD_NONE) {
             PendingCmd cmd = g_pending_cmd;
             g_pending_cmd = CMD_NONE;
