@@ -183,6 +183,7 @@ Text lines ending in `\n`. `-1` means "not available".
 | Host → Pico | `WIFI SCAN` | list the 2.4 GHz networks the Pico sees |
 | Pico → Host | `SCAN <rssi> <0\|1> <ssid>` ..., `SCAN END <n>` or `SCAN FAIL` | scan result (1 = secured) |
 | Pico → Host | `NET <state>` | WiFi state changes (`joining`, `online <ip>`, `backoff`, ...) |
+| WiFi only | `PING` | keepalive every 10 s, ignored by the Pico |
 | WiFi only | `AUTH <token>` → `OK` | handshake when the Pico connects |
 | Host → Pico | `TALK <text>` / `HAPPY <text>` / `LOVE` / `IDLE` | face animations (eyes mode only) |
 

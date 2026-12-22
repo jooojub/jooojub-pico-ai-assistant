@@ -21,17 +21,21 @@ from serial_bridge import CommandMixin
 
 MAX_LINE = 512
 AUTH_TIMEOUT = 5.0
+# The Pico drops a link that is silent for 30 s, and WiFi is silent while USB
+# carries the traffic. The firmware ignores unknown lines such as PING.
+KEEPALIVE_SECONDS = 10.0
 
 
 class NetBridge(CommandMixin):
     def __init__(self, token: str, host: str = "0.0.0.0", port: int = 8765,
-                 log: Callable[[str], None] = print):
+                 log: Callable[[str], None] = print, keepalive: float = KEEPALIVE_SECONDS):
         if not token:
             raise ValueError("NetBridge needs a non-empty token")
         self._token = token.encode()
         self._host = host
         self._port = port
         self._log = log
+        self._keepalive = keepalive
         self._lock = threading.Lock()
         self._client: Optional[socket.socket] = None
         self._on_message: Optional[Callable[[str], None]] = None
@@ -48,6 +52,7 @@ class NetBridge(CommandMixin):
         self._listener = ls
         self._port = ls.getsockname()[1]            # resolves port 0 in tests
         threading.Thread(target=self._accept_loop, name="net-accept", daemon=True).start()
+        threading.Thread(target=self._keepalive_loop, name="net-keepalive", daemon=True).start()
         self._log(f"[net] Listening on {self._host}:{self._port}")
 
     def stop(self) -> None:
@@ -104,6 +109,10 @@ class NetBridge(CommandMixin):
             c.close()
         except OSError:
             pass
+
+    def _keepalive_loop(self) -> None:
+        while not self._stop.wait(self._keepalive):
+            self.send("PING")
 
     def _accept_loop(self) -> None:
         while not self._stop.is_set():
@@ -193,7 +202,14 @@ class LinkGroup(CommandMixin):
     def set_message_handler(self, handler: Callable[[str], None]) -> None:
         self.serial.set_message_handler(handler)
         if self.net:
-            self.net.set_message_handler(handler)
+            self.net.set_message_handler(lambda line: self._from_net(handler, line))
+
+    def _from_net(self, handler: Callable[[str], None], line: str) -> None:
+        # READY over WiFi means "link up", not "rebooted". While USB is in charge
+        # it must not trigger a resync, which would reset the screen mode.
+        if line == "READY" and self.serial.is_connected:
+            return
+        handler(line)
 
     @property
     def is_connected(self) -> bool:

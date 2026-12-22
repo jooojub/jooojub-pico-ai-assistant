@@ -234,6 +234,30 @@ class NetBridgeTests(unittest.TestCase):
         self.assertEqual(self._line(c), "WIFICFG\tMy WiFi\tpa ss\t10.0.0.5\t8765\ttok")
         self.assertFalse(self.net.cmd_wifi_config("bad\tssid", "x", "h", 1, "t"))
 
+    def test_idle_link_gets_keepalives(self):
+        net = NetBridge(self.TOKEN, host="127.0.0.1", port=0, log=lambda m: None, keepalive=0.05)
+        net.start()
+        self.addCleanup(net.stop)
+        c = socket.create_connection(("127.0.0.1", net.port), timeout=2)
+        self.addCleanup(c.close)
+        c.sendall(f"AUTH {self.TOKEN}\n".encode())
+        self.assertEqual(self._line(c), "OK")
+        self.assertEqual(self._line(c), "PING")
+
+    def test_wifi_ready_resyncs_only_without_usb(self):
+        class Usb:
+            is_connected = True
+            def set_message_handler(self, h): pass
+        usb, got = Usb(), []
+        group = LinkGroup(usb, self.net)
+        group.set_message_handler(got.append)
+        self.net._on_message("READY")
+        self.net._on_message("SCAN END 0")
+        self.assertEqual(got, ["SCAN END 0"])
+        usb.is_connected = False
+        self.net._on_message("READY")
+        self.assertEqual(got[-1], "READY")
+
     def test_link_group_prefers_usb_and_falls_back_to_wifi(self):
         class Usb:
             is_connected = False
