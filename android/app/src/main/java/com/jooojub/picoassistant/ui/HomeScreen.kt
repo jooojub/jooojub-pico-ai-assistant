@@ -46,13 +46,13 @@ fun HomeScreen(ctx: AppCtx) {
         else -> "서버가 편안해요"
     }
 
-    ScenePage(mood, 330.dp, header = {
+    ScenePage(mood, 360.dp, header = {
         Column(Modifier.statusBarsPadding().padding(start = 24.dp, end = 24.dp, top = 20.dp)) {
             Text(headline, style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(10.dp))
             LinkChip(net, error != null)
         }
-        Mascot(mood, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).size(172.dp))
+        Mascot(mood, Modifier.align(Alignment.BottomCenter).padding(bottom = 32.dp).height(200.dp))
     }) {
         val s = stats
         PicoCard {

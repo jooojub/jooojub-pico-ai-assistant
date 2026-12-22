@@ -176,7 +176,7 @@ Text lines ending in `\n`. `-1` means "not available".
 | Host → Pico | `MODE EYES` / `MODE MONITOR` | switch display mode |
 | Host → Pico | `PAGE <0-2>` | select monitor page |
 | Host → Pico | `THEME MINIMAL` / `THEME GAUGE` | select monitor look |
-| Host → Pico | `FACE ORIGINAL` / `ROUND` / `OVAL` / `CAT` | select the eyes-mode look |
+| Host → Pico | `FACE ORIGINAL` / `ROUND` / `OVAL` / `CAT` / `BUDDY` | select the eyes-mode look |
 | Host → Pico | `WORRY 1` / `WORRY 0` | show / clear the worried face (server alert) |
 | Host → Pico | `WIFICFG<TAB>ssid<TAB>pass<TAB>host<TAB>port<TAB>token` | store WiFi settings (never echoed) |
 | Host → Pico | `WIFICLEAR` / `WIFI STATUS` | erase settings / print link state |

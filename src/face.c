@@ -1,4 +1,5 @@
 #include "face.h"
+#include "buddy.h"
 #include "gfx.h"
 #include <math.h>
 #include <string.h>
@@ -21,7 +22,7 @@ void face_set_style(int s) { if (s >= 0 && s < FACE_STYLES) g_style = s; }
 int  face_style(void) { return g_style; }
 
 int face_style_from_name(const char *n) {
-    static const char *names[FACE_STYLES] = { "ORIGINAL", "ROUND", "OVAL", "CAT" };
+    static const char *names[FACE_STYLES] = { "ORIGINAL", "ROUND", "OVAL", "CAT", "BUDDY" };
     for (int i = 0; i < FACE_STYLES; i++)
         if (strcasecmp(n, names[i]) == 0) return i;
     return -1;
@@ -124,6 +125,7 @@ static void worry_extras(void) {
 
 /* ------------------------------------------------------------------ */
 void face_draw(FaceExpr ex, int heart_on) {
+    if (g_style == FACE_BUDDY) { buddy_draw(ex, heart_on, heart); return; }
     switch (ex) {
     case EXPR_BLINK:
         eye_blink(EYE_LX, EYE_Y); eye_blink(EYE_RX, EYE_Y);

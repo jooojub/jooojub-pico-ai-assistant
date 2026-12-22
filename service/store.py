@@ -104,7 +104,7 @@ class Settings:
     rotate_seconds: int = 0
     default_mode: str = ""            # "" | "eyes" | "monitor"
     default_theme: str = ""           # "" | "minimal" | "gauge"
-    eyes_style: str = ""              # "" | "original" | "round" | "oval" | "cat"
+    eyes_style: str = ""              # "" | "original" | "round" | "oval" | "cat" | "buddy"
     alert_action: str = "monitor"     # on an alert: "monitor" = jump to the dashboard, "face" = worried face
     watch_docker: List[str] = field(default_factory=list)
     watch_systemd: List[str] = field(default_factory=list)

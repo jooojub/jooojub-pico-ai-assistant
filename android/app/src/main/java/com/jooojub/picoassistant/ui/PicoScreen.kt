@@ -29,7 +29,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-val EYE_STYLES = listOf("original" to "원본", "round" to "둥근 점", "oval" to "타원", "cat" to "고양이 입")
+val EYE_STYLES = listOf("buddy" to "캐릭터", "original" to "원본", "round" to "둥근 점", "oval" to "타원", "cat" to "고양이 입")
 
 /** See what the Pico shows and change it. */
 @Composable
@@ -55,10 +55,10 @@ fun PicoScreen(ctx: AppCtx) {
         }
     }) {
         SectionTitle("무엇을 보여줄까요?")
-        Pills(listOf("eyes" to "눈", "monitor" to "서버 상태"), mode) { m -> send({ mode(m) }) { mode = m } }
+        Pills(listOf("eyes" to "캐릭터", "monitor" to "서버 상태"), mode) { m -> send({ mode(m) }) { mode = m } }
 
-        SectionTitle("눈 모양")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SectionTitle("캐릭터와 눈 모양")
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             EYE_STYLES.forEach { (id, label) ->
                 val on = eyes == id
                 Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp))

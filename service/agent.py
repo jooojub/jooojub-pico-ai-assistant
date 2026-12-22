@@ -34,7 +34,7 @@ class Agent:
         self._interval = interval
         self._default_mode = default_mode        # "eyes" | "monitor" | None
         self._default_theme = default_theme      # "minimal" | "gauge" | None
-        self._eyes_style: Optional[str] = None   # "original" | "round" | "oval" | "cat" | None
+        self._eyes_style: Optional[str] = None   # "original" | "round" | "oval" | "cat" | "buddy" | None
         self._alert_action = "monitor"           # "monitor" | "face"
         self._worried = False                    # worried face currently shown on the Pico
         self._reconnect_interval = reconnect_interval

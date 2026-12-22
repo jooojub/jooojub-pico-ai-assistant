@@ -3,11 +3,11 @@
 
 /*
  * Eyes-mode faces. FACE_ORIGINAL keeps the original dot-and-bar look (drawn by
- * app.c); the others are drawn here with the anti-aliased gfx layer. Every
+ * app.c); FACE_BUDDY is a full-colour character (buddy.c); the others are drawn here with the anti-aliased gfx layer. Every
  * style supports the same expressions, so the app only chooses a look.
  */
 
-typedef enum { FACE_ORIGINAL, FACE_ROUND, FACE_OVAL, FACE_CAT, FACE_STYLES } FaceStyle;
+typedef enum { FACE_ORIGINAL, FACE_ROUND, FACE_OVAL, FACE_CAT, FACE_BUDDY, FACE_STYLES } FaceStyle;
 
 typedef enum {
     EXPR_IDLE, EXPR_BLINK, EXPR_HAPPY, EXPR_LOVE,

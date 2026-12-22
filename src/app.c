@@ -4,6 +4,7 @@
 #include "GUI_Paint.h"
 #include "monitor.h"
 #include "face.h"
+#include "buddy.h"
 #include "net.h"
 #include "shot.h"
 #include <stdlib.h>
@@ -70,6 +71,7 @@
 /* Timing */
 #define BLINK_INTERVAL_MS   3000
 #define BLINK_CLOSE_MS       150
+#define BUDDY_STEP_MS        800   /* breathing / looking around */
 #define TALK_CYCLES            5
 #define TALK_PHASE_MS        120
 #define LOVE_BLINK_MS        400
@@ -241,6 +243,8 @@ static void draw_shy(void) {
 /* default_bubble_arrow image at offset +40 right of center).         */
 /* ------------------------------------------------------------------ */
 static void draw_speech_bubble(void) {
+    if (face_style() == FACE_BUDDY)         /* light background: give the bubble an outline */
+        draw_rounded_rect_filled(BUBBLE_X1 - 2, BUBBLE_Y1 - 2, BUBBLE_X2 + 2, BUBBLE_Y2 + 2, BUBBLE_R + 2, BLACK);
     /* Arrow: filled triangle pointing up at BUBBLE_ARROW_CX */
     for (int i = 0; i <= BUBBLE_ARROW_H; i++) {
         int w = i * BUBBLE_ARROW_HW / BUBBLE_ARROW_H;
@@ -352,7 +356,7 @@ static void redraw_happy(int scroll_off) {
 /*   MODE EYES|MONITOR – switch display mode                          */
 /*   PAGE <n>      – select monitor page                              */
 /*   THEME MINIMAL|GAUGE – select monitor theme                         */
-/*   FACE ORIGINAL|ROUND|OVAL|CAT – select the eyes-mode look          */
+/*   FACE ORIGINAL|ROUND|OVAL|CAT|BUDDY – select the eyes-mode look          */
 /*   WORRY 0|1     – show / clear the worried face (server alert)       */
 /*   STATS <cpu%> <mem%> <disk%> <tempC> <fanRPM> <uptime_s>          */
 /*                 – server metrics (-1 = not available)              */
@@ -571,6 +575,10 @@ void app_run(void) {
                 if (idle_ms >= BLINK_INTERVAL_MS) {
                     redraw_idle(0);
                     blinking = 1; blink_ms = 0; idle_ms = 0;
+                } else if (face_style() == FACE_BUDDY &&
+                           idle_ms / BUDDY_STEP_MS != (idle_ms - LOOP_DELAY_MS) / BUDDY_STEP_MS) {
+                    buddy_step();
+                    redraw_idle(1);
                 }
             } else {
                 blink_ms += LOOP_DELAY_MS;

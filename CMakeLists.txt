@@ -26,6 +26,8 @@ add_executable(main
     src/app.c
     src/monitor.c
     src/face.c
+    src/buddy.c
+    src/buddy_art.c
     src/gfx.c
     src/aafont.c
     src/net.c

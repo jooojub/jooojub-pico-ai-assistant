@@ -47,7 +47,7 @@ fun PairScreen(store: ServerStore, onPaired: () -> Unit) {
         Column(Modifier.statusBarsPadding().padding(24.dp)) {
             Text("반가워요!\n서버와 연결해 볼까요?", style = MaterialTheme.typography.headlineMedium)
         }
-        Mascot(if (error != null) Mood.Worried else Mood.Calm, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).size(190.dp))
+        PeekingMascot(Modifier.align(Alignment.BottomStart).height(250.dp))
     }) {
         Text("서버에서 `python pico_setup.py pair`를 실행한 뒤 나오는 QR을 스캔하세요.")
         PrimaryButton(if (busy) "연결하는 중…" else "QR 스캔", enabled = !busy) {

@@ -57,7 +57,7 @@ private fun Menu(ctx: AppCtx, s: PicoSettings?, net: NetState?, open: (Sub) -> U
             Spacer(Modifier.height(4.dp))
             Text(ctx.url.substringAfter("://"), style = MaterialTheme.typography.bodySmall)
         }
-        Mascot(Mood.Calm, Modifier.align(Alignment.BottomEnd).padding(end = 28.dp, bottom = 18.dp).size(108.dp))
+        Mascot(Mood.Calm, Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 32.dp).height(138.dp))
     }) {
         PicoCard(padding = 8.dp) {
             Column {
@@ -125,7 +125,7 @@ private fun DisplayPage(s: PicoSettings, back: () -> Unit, save: (PicoSettings) 
     var d by remember(s) { mutableStateOf(s) }
     DetailPage("화면 동작", back) {
         SectionTitle("켜질 때 보여줄 화면")
-        Pills(listOf("eyes" to "눈", "monitor" to "서버 상태", "" to "그대로"), d.defaultMode) { d = d.copy(defaultMode = it) }
+        Pills(listOf("eyes" to "캐릭터", "monitor" to "서버 상태", "" to "그대로"), d.defaultMode) { d = d.copy(defaultMode = it) }
         SectionTitle("서버 상태 테마")
         Pills(listOf("minimal" to "미니멀", "gauge" to "게이지", "" to "그대로"), d.defaultTheme) { d = d.copy(defaultTheme = it) }
         SectionTitle("페이지 자동 넘김")

@@ -2,7 +2,10 @@ package com.jooojub.picoassistant.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -10,7 +13,10 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import com.jooojub.picoassistant.R
 import kotlinx.coroutines.delay
 
 /** How the server is doing; decides the mascot's face and the scenery. */
@@ -18,75 +24,65 @@ enum class Mood { Calm, Worried, Asleep }
 
 // ---------------------------------------------------------------- mascot
 
-private val Fur = Color(0xFFB88A61)
-private val FurDark = Color(0xFF5A4038)
-private val FurPale = Color(0xFFF6E6CF)
+private val InkLine = Color(0xFF0A0A0C)
 
-/** Our own mascot: a raccoon dog with a leaf on its head, drawn on a 100 x 100 grid. */
+/**
+ * The owner's character on its chair. The picture (tools/make_character.py) has
+ * no eyes; they are drawn here in the picture's own pixels, so it can blink and
+ * show the server's mood.
+ */
 @Composable
 fun Mascot(mood: Mood, modifier: Modifier = Modifier) {
     var blink by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { while (true) { delay(3200); blink = true; delay(140); blink = false } }
-    Canvas(modifier) {
-        val u = size.minDimension / 100f
-        withTransform({ scale(u, u, Offset.Zero) }) { mascot(mood, blink) }
+    var gaze by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        while (true) for (g in listOf(0f, -11f, 0f, 11f)) {
+            delay(2600); blink = true; delay(140); gaze = g; blink = false
+        }
+    }
+    val look by animateFloatAsState(gaze, label = "gaze")
+    val art = painterResource(R.drawable.character_chair)
+    Canvas(modifier.aspectRatio(CHAIR_W / CHAIR_H)) {
+        val u = size.width / CHAIR_W
+        withTransform({ scale(u, u, Offset.Zero) }) {
+            oval(300f, 965f, 560f, 84f, Color(0x2E3B2422))                     // shadow on the ground
+            with(art) { draw(Size(CHAIR_W, CHAIR_H)) }
+            face(mood, blink, look)
+        }
     }
 }
 
-private fun DrawScope.oval(cx: Float, cy: Float, w: Float, h: Float, c: Color, deg: Float = 0f) =
-    rotate(deg, Offset(cx, cy)) { drawOval(c, Offset(cx - w / 2, cy - h / 2), Size(w, h)) }
+private const val CHAIR_W = 600f
+private const val CHAIR_H = 1015f
+
+private fun DrawScope.oval(cx: Float, cy: Float, w: Float, h: Float, c: Color) =
+    drawOval(c, Offset(cx - w / 2, cy - h / 2), Size(w, h))
 
 private fun DrawScope.arcLine(cx: Float, cy: Float, w: Float, h: Float, start: Float, sweep: Float, c: Color, width: Float) =
     drawArc(c, start, sweep, false, Offset(cx - w / 2, cy - h / 2), Size(w, h), style = Stroke(width, cap = StrokeCap.Round))
 
-private fun DrawScope.mascot(mood: Mood, blink: Boolean) {
-    for (s in listOf(-1f, 1f)) {
-        oval(50 + s * 29, 28f, 25f, 26f, FurDark)
-        oval(50 + s * 28, 30f, 13f, 14f, Color(0xFFE2AE86))
+private fun DrawScope.face(mood: Mood, blink: Boolean, look: Float) {
+    val left = Offset(116f, 305f); val right = Offset(323f, 293f)
+    for (e in listOf(left, right)) when {
+        mood == Mood.Asleep -> arcLine(e.x, e.y - 4, 46f, 30f, 15f, 150f, InkLine, 11f)
+        blink -> drawLine(InkLine, e + Offset(look - 19, 0f), e + Offset(look + 19, 0f), 11f, StrokeCap.Round)
+        else -> drawCircle(InkLine, 20f, e + Offset(look, 0f))
     }
-    oval(50f, 58f, 88f, 70f, Fur)
-    for (s in listOf(-1f, 1f)) oval(50 + s * 24, 69f, 34f, 32f, FurPale, s * -20)     // cheeks
-    oval(50f, 73f, 42f, 32f, FurPale)
-    for (s in listOf(-1f, 1f)) {
-        oval(50 + s * 20, 40.5f, 17f, 7f, FurPale, s * 14)                             // brow marks
-        oval(50 + s * 21, 55f, 29f, 21f, FurDark, s * 24)                              // mask
-    }
-
-    val closed = blink || mood == Mood.Asleep
-    for (s in listOf(-1f, 1f)) {
-        val x = 50 + s * 18.5f
-        if (closed) arcLine(x, 53f, 11f, 7f, 15f, 150f, FurPale, 2.2f)
-        else {
-            drawCircle(Color.White, 6.6f, Offset(x, 54f))
-            drawCircle(Color(0xFF2A1A18), 4.3f, Offset(x - s * 0.8f, 54.4f))
-            drawCircle(Color.White, 1.5f, Offset(x - s * 0.8f + 1.5f, 52.8f))
+    if (mood == Mood.Worried) {
+        drawLine(InkLine, left + Offset(-34f, -48f), left + Offset(24f, -70f), 11f, StrokeCap.Round)
+        drawLine(InkLine, right + Offset(-24f, -70f), right + Offset(34f, -48f), 11f, StrokeCap.Round)
+        val drop = Path().apply {
+            moveTo(476f, 170f); cubicTo(500f, 208f, 510f, 244f, 476f, 244f); cubicTo(442f, 244f, 452f, 208f, 476f, 170f); close()
         }
-        oval(50 + s * 31, 70f, 11f, 6.5f, Color(0x66E8825E))
-    }
-    oval(50f, 65f, 11f, 7.5f, Color(0xFF2A1A18))
-    oval(48.3f, 63.4f, 3f, 1.6f, Color(0x99FFFFFF))
-    when (mood) {
-        Mood.Calm -> {
-            arcLine(45.5f, 71.5f, 9f, 8f, 10f, 160f, FurDark, 2f)
-            arcLine(54.5f, 71.5f, 9f, 8f, 10f, 160f, FurDark, 2f)
-        }
-        Mood.Worried -> {
-            arcLine(50f, 79f, 12f, 8f, 200f, 140f, FurDark, 2f)
-            val drop = Path().apply {
-                moveTo(86f, 34f); cubicTo(91f, 41f, 92f, 47f, 86f, 47f); cubicTo(80f, 47f, 81f, 41f, 86f, 34f); close()
-            }
-            drawPath(drop, Color(0xFF7FB6D6))
-        }
-        Mood.Asleep -> oval(50f, 76f, 6f, 5f, FurDark)
-    }
-    rotate(-14f, Offset(50f, 24f)) {
-        val leaf = Path().apply {
-            moveTo(50f, 26f); cubicTo(34f, 22f, 38f, 6f, 54f, 3f); cubicTo(64f, 12f, 62f, 24f, 50f, 26f); close()
-        }
-        drawPath(leaf, Color(0xFF8DBB4B))
-        drawLine(Color(0xFF5E8C31), Offset(50f, 28f), Offset(53f, 9f), 1.4f, StrokeCap.Round)
+        drawPath(drop, Color(0xFF74B4DC))
+        drawPath(drop, InkLine, style = Stroke(9f, join = StrokeJoin.Round))
     }
 }
+
+/** The same character peeking in from the left edge with a clover. */
+@Composable
+fun PeekingMascot(modifier: Modifier = Modifier) =
+    Image(painterResource(R.drawable.character_peek), null, modifier, contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
 
 // ---------------------------------------------------------------- scenery
 
@@ -143,7 +139,13 @@ private fun animateColorAsState2(c: Color, spec: AnimationSpec<Color>) =
 
 /** Small sketch of what FACE <style> looks like on the Pico. */
 @Composable
-fun EyesPreview(style: String, modifier: Modifier = Modifier) = Canvas(modifier) {
+fun EyesPreview(style: String, modifier: Modifier = Modifier) {
+    if (style == "buddy") Image(painterResource(R.drawable.ic_launcher), null, modifier, contentScale = ContentScale.Crop)
+    else EyesSketch(style, modifier)
+}
+
+@Composable
+private fun EyesSketch(style: String, modifier: Modifier) = Canvas(modifier) {
     val u = size.minDimension / 100f
     withTransform({ scale(u, u, Offset.Zero) }) {
         val white = Color.White
