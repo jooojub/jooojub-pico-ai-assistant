@@ -133,7 +133,7 @@ private fun ScreenSection(api: PicoApi, controls: Int, onUnauthorized: () -> Uni
 
     Section("지금 Pico 화면") {
         image?.let {
-            Image(it, "Pico 화면", Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)),
+            Image(it, "Pico 화면", Modifier.widthIn(max = 320.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(12.dp)),
                 contentScale = ContentScale.Fit)
             Text("$takenAt 기준", style = MaterialTheme.typography.bodySmall)
         }
