@@ -357,6 +357,7 @@ static void redraw_happy(int scroll_off) {
 /*                 – server metrics (-1 = not available)              */
 /*   WIFICFG\t<ssid>\t<pass>\t<host>\t<port>\t<token>  – save WiFi settings */
 /*   WIFICLEAR     – erase WiFi settings;  WIFI STATUS – print state    */
+/*   WIFI SCAN     – list 2.4 GHz networks (SCAN ... lines, SCAN END)   */
 /* The same lines are accepted over USB serial and the WiFi link.     */
 /* ------------------------------------------------------------------ */
 static void handle_line(char *buf) {
@@ -413,6 +414,8 @@ static void handle_line(char *buf) {
         net_clear_config();
     } else if (strcmp(buf, "WIFI STATUS") == 0) {
         printf("NET %s\n", net_state_name());
+    } else if (strcmp(buf, "WIFI SCAN") == 0) {
+        net_scan();
     }
 }
 

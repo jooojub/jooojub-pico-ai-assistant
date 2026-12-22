@@ -20,6 +20,8 @@
 #define RX_WATCHDOG_MS       30000   /* the agent pushes every few seconds */
 #define RETRY_MS              3000
 #define RETRY_AUTH_FAIL_MS   30000
+#define SCAN_TIMEOUT_MS      12000
+#define SCAN_MAX             24
 
 typedef struct {
     uint32_t magic;
@@ -61,6 +63,15 @@ static int              g_line_len   = 0;
 /* settings queued by net_configure()/net_clear_config() */
 static NetCfg           g_new_cfg;
 static volatile int     g_cfg_op     = 0;     /* 0 none, 1 save, 2 clear */
+
+/* network scan */
+typedef enum { SCAN_NONE, SCAN_REQUESTED, SCAN_RUNNING, SCAN_REPORTING } ScanPhase;
+typedef struct { char ssid[33]; int16_t rssi; bool secured; } ScanEntry;
+static ScanPhase        g_scan       = SCAN_NONE;
+static ScanEntry        g_found[SCAN_MAX];
+static int              g_found_n    = 0;
+static int              g_report_i   = 0;
+static uint32_t         g_scan_ms    = 0;
 
 static uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
@@ -273,6 +284,83 @@ static void apply_cfg_op(void) {
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* Network scan                                                        */
+/* ------------------------------------------------------------------ */
+void net_scan(void) { if (g_scan == SCAN_NONE) g_scan = SCAN_REQUESTED; }
+
+/* Strongest entry per SSID; the weakest one makes room when the list is full. */
+static int on_scan_result(void *env, const cyw43_ev_scan_result_t *r) {
+    (void)env;
+    if (!r || g_scan != SCAN_RUNNING || r->ssid_len == 0 || r->ssid_len > 32) return 0;
+    for (int i = 0; i < r->ssid_len; i++)
+        if (r->ssid[i] < 0x20 || r->ssid[i] == 0x7F) return 0;   /* would break the line protocol */
+
+    int slot = -1, weakest = 0;
+    for (int i = 0; i < g_found_n; i++) {
+        if (strlen(g_found[i].ssid) == r->ssid_len && memcmp(g_found[i].ssid, r->ssid, r->ssid_len) == 0) {
+            if (r->rssi <= g_found[i].rssi) return 0;
+            slot = i;
+            break;
+        }
+        if (g_found[i].rssi < g_found[weakest].rssi) weakest = i;
+    }
+    if (slot < 0) {
+        if (g_found_n < SCAN_MAX)                     slot = g_found_n++;
+        else if (r->rssi > g_found[weakest].rssi)     slot = weakest;
+        else                                          return 0;
+    }
+    memcpy(g_found[slot].ssid, r->ssid, r->ssid_len);
+    g_found[slot].ssid[r->ssid_len] = '\0';
+    g_found[slot].rssi    = r->rssi;
+    g_found[slot].secured = r->auth_mode != 0;
+    return 0;
+}
+
+/* The request may have come over either link, so answer on both. */
+static void scan_say(const char *line) {
+    printf("%s\n", line);
+    if (g_state == ST_ONLINE) net_send_line(line);
+}
+
+static void scan_poll(void) {
+    char line[64];
+    switch (g_scan) {
+    case SCAN_REQUESTED: {
+        if (!cyw_start()) { scan_say("SCAN FAIL"); g_scan = SCAN_NONE; break; }
+        if (g_state == ST_JOINING) {            /* the radio cannot join and scan at once */
+            cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+            backoff(0);                         /* rejoins as soon as the scan is over */
+        }
+        cyw43_wifi_scan_options_t opt = {0};
+        g_found_n = g_report_i = 0;
+        g_scan_ms = now_ms();
+        g_scan = SCAN_RUNNING;
+        if (cyw43_wifi_scan(&cyw43_state, &opt, NULL, on_scan_result) != 0) {
+            scan_say("SCAN FAIL");
+            g_scan = SCAN_NONE;
+        }
+        break;
+    }
+    case SCAN_RUNNING:
+        if (!cyw43_wifi_scan_active(&cyw43_state) || now_ms() - g_scan_ms > SCAN_TIMEOUT_MS)
+            g_scan = SCAN_REPORTING;
+        break;
+    case SCAN_REPORTING:                        /* one line per loop: keeps the TCP queue short */
+        if (g_report_i < g_found_n) {
+            const ScanEntry *e = &g_found[g_report_i++];
+            snprintf(line, sizeof(line), "SCAN %d %d %s", e->rssi, e->secured, e->ssid);
+        } else {
+            snprintf(line, sizeof(line), "SCAN END %d", g_found_n);
+            g_scan = SCAN_NONE;
+        }
+        scan_say(line);
+        break;
+    default:
+        break;
+    }
+}
+
 void net_init(net_line_cb on_line) {
     g_on_line = on_line;
     const NetCfg *stored = (const NetCfg *)(XIP_BASE + CFG_FLASH_OFFSET);
@@ -287,9 +375,10 @@ void net_init(net_line_cb on_line) {
 
 void net_poll(void) {
     apply_cfg_op();
+    if (g_cyw_ready) cyw43_arch_poll();
+    scan_poll();
     if (!g_cyw_ready || !g_have_cfg) return;
 
-    cyw43_arch_poll();
     uint32_t now = now_ms();
 
     if (g_kill) {
@@ -304,6 +393,7 @@ void net_poll(void) {
 
     switch (g_state) {
     case ST_JOIN: {
+        if (g_scan != SCAN_NONE) break;         /* wait for the scan to finish */
         uint32_t auth = g_cfg.pass[0] ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN;
         if (cyw43_arch_wifi_connect_async(g_cfg.ssid, g_cfg.pass[0] ? g_cfg.pass : NULL, auth) == 0)
             set_state(ST_JOINING);

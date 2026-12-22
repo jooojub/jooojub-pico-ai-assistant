@@ -25,6 +25,11 @@ bool        net_configure(const char *ssid, const char *pass,
                           const char *host, int port, const char *token);
 void        net_clear_config(void);
 
+/* Queue a scan for 2.4 GHz networks (works without settings too). Results go
+ * out as `SCAN <rssi> <secured 0|1> <ssid>` lines, then `SCAN END <n>`, or a
+ * single `SCAN FAIL`. */
+void        net_scan(void);
+
 bool        net_send_line(const char *line);   /* only while online */
 bool        net_is_online(void);
 const char *net_state_name(void);

@@ -17,13 +17,13 @@ class ApiException(val code: Int, message: String) : Exception(message) {
 class PicoApi(baseUrl: String, private val token: String?) {
     private val base = baseUrl.trimEnd('/')
 
-    private suspend fun call(method: String, path: String, body: JSONObject? = null): JSONObject =
+    private suspend fun call(method: String, path: String, body: JSONObject? = null, http: OkHttpClient = client): JSONObject =
         withContext(Dispatchers.IO) {
             val req = Request.Builder().url(base + path)
                 .method(method, body?.toString()?.toRequestBody(JSON) ?: if (method == "GET") null else "".toRequestBody(JSON))
                 .apply { token?.let { header("X-API-Key", it) } }
                 .build()
-            client.newCall(req).execute().use { r ->
+            http.newCall(req).execute().use { r ->
                 val text = r.body.string()
                 if (!r.isSuccessful) {
                     val detail = try { JSONObject(text).opt("detail")?.toString() } catch (e: Exception) { null }
@@ -48,6 +48,9 @@ class PicoApi(baseUrl: String, private val token: String?) {
     suspend fun revoke(id: String) { call("DELETE", "/devices/$id") }
     suspend fun startPairing(): Boolean = call("POST", "/pair/start", JSONObject()).optBoolean("shown_on_pico")
 
+    suspend fun net() = NetState.parse(call("GET", "/net"))
+    suspend fun scanWifi() = WifiNetwork.parseList(call("POST", "/wifi/scan", http = slowClient))
+
     /** The password is passed straight through to the Pico; the agent does not keep it. */
     suspend fun wifi(ssid: String, password: String, host: String) {
         call("POST", "/wifi", JSONObject().put("ssid", ssid).put("password", password).put("host", host))
@@ -57,5 +60,7 @@ class PicoApi(baseUrl: String, private val token: String?) {
         val JSON = "application/json".toMediaType()
         val client: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
+        /** The agent waits up to 20 s for the Pico to scan. */
+        val slowClient: OkHttpClient = client.newBuilder().readTimeout(30, TimeUnit.SECONDS).build()
     }
 }

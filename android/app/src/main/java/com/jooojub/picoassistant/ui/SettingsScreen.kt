@@ -1,19 +1,30 @@
 package com.jooojub.picoassistant.ui
 
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.jooojub.picoassistant.data.NetState
 import com.jooojub.picoassistant.data.PicoApi
 import com.jooojub.picoassistant.data.PicoSettings
+import com.jooojub.picoassistant.data.WifiNetwork
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -87,18 +98,64 @@ fun SettingsScreen(api: PicoApi, onUnauthorized: () -> Unit, modifier: Modifier 
 @Composable
 private fun WifiSection(api: PicoApi, onError: (Exception) -> Unit, onDone: (String) -> Unit) {
     val scope = rememberCoroutineScope()
+    val lifecycle = (LocalContext.current as ComponentActivity).lifecycle
     var ssid by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var host by remember { mutableStateOf("") }
+    var hostTouched by remember { mutableStateOf(false) }
+    var net by remember { mutableStateOf<NetState?>(null) }
+    var networks by remember { mutableStateOf<List<WifiNetwork>?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(api) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                try {
+                    net = api.net().also { n -> if (!hostTouched && host.isEmpty()) n.serverHost?.let { host = it } }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    net = null
+                    if (isUnauthorized(e)) onError(e)
+                }
+                delay(2000)
+            }
+        }
+    }
+
     Section("Pico WiFi (2.4GHz만 지원)") {
-        Text("비밀번호는 서버를 거쳐 Pico에만 저장되고 서버에는 남지 않습니다.", style = MaterialTheme.typography.bodySmall)
+        net?.let {
+            Text(describeLink(it))
+            Text(describeWifi(it), color = if (it.wifiError != null) MaterialTheme.colorScheme.error else LocalContentColor.current)
+            if (it.link == "wifi") Text("지금 WiFi로 연결돼 있습니다. 잘못 바꾸면 USB로 다시 연결해야 합니다.",
+                color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        OutlinedButton(enabled = !scanning && net?.link != null, onClick = {
+            scanning = true
+            scope.launch {
+                try { networks = api.scanWifi() } catch (e: CancellationException) { throw e } catch (e: Exception) { onError(e) } finally { scanning = false }
+            }
+        }) { Text(if (scanning) "찾는 중…" else "Pico 주변 WiFi 찾기") }
+        networks?.let { list ->
+            if (list.isEmpty()) Text("찾은 네트워크가 없습니다")
+            list.forEach { n ->
+                Row(Modifier.fillMaxWidth().selectable(ssid == n.ssid, role = Role.RadioButton) { ssid = n.ssid },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(ssid == n.ssid, onClick = null, Modifier.padding(8.dp))
+                    Text(n.ssid, Modifier.weight(1f))
+                    Text("${if (n.secured) "" else "공개 · "}${signalLabel(n.rssi)}", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Text("비밀번호는 서버를 거쳐 Pico에만 저장되고 서버에는 남지 않습니다. 서버 주소가 http이면 집 WiFi에서만 보내세요.",
+            style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(ssid, { ssid = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("SSID") })
         OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("비밀번호 (공개망이면 비움)") }, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-        OutlinedTextField(host, { host = it }, Modifier.fillMaxWidth(), singleLine = true,
+        OutlinedTextField(host, { host = it; hostTouched = true }, Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("서버의 LAN 주소 (Pico가 접속할 주소)") })
-        OutlinedButton(enabled = ssid.isNotBlank() && host.isNotBlank(), onClick = {
+        OutlinedButton(enabled = ssid.isNotBlank() && host.isNotBlank() && !scanning, onClick = {
             val pw = password
             password = ""
             scope.launch {
@@ -107,6 +164,8 @@ private fun WifiSection(api: PicoApi, onError: (Exception) -> Unit, onDone: (Str
         }) { Text("Pico에 WiFi 설정 보내기") }
     }
 }
+
+private fun signalLabel(rssi: Int) = when { rssi >= -60 -> "강함"; rssi >= -75 -> "보통"; else -> "약함" }
 
 @Composable
 private fun NumberField(label: String, value: String, onChange: (String) -> Unit) {

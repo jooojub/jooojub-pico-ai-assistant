@@ -90,6 +90,12 @@ class CommandMixin:
             return False
         return self.send("WIFICFG\t" + "\t".join(fields))
 
+    def cmd_wifi_status(self) -> bool:
+        return self.send("WIFI STATUS")
+
+    def cmd_wifi_scan(self) -> bool:
+        return self.send("WIFI SCAN")
+
     def cmd_wifi_clear(self) -> bool:
         return self.send("WIFICLEAR")
 

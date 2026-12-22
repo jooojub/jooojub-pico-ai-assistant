@@ -41,6 +41,14 @@ class ModelsTest {
         assertEquals(s, back)
     }
 
+    @Test fun parsesLinkStateAndScan() {
+        val n = NetState.parse(JSONObject("""{"active_link":"usb","wifi_state":"connecting","wifi_error":"bad_password","wifi_connected":false,"server_host":null}"""))
+        assertEquals("usb", n.link); assertEquals("bad_password", n.wifiError); assertNull(n.serverHost)
+        assertNull(NetState.parse(JSONObject("""{"active_link":null}""")).link)
+        val w = WifiNetwork.parseList(JSONObject("""{"networks":[{"ssid":"my home","rssi":-50,"secured":true}]}"""))
+        assertEquals(WifiNetwork("my home", -50, true), w.single())
+    }
+
     @Test fun parsesAlertsAndDevices() {
         val a = AlertState.parse(JSONObject("""{"active":[{"key":"temp","message":"TEMP 81C"}],"watchers":{"docker":"ok"}}"""))
         assertEquals("TEMP 81C", a.active.single().message)

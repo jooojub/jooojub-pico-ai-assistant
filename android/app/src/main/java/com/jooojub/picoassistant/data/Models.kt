@@ -59,6 +59,30 @@ data class PicoSettings(
     }
 }
 
+/** The agent's GET /net: which link carries the Pico, and how its WiFi is doing. */
+data class NetState(
+    val link: String?, val wifiState: String?, val wifiError: String?, val wifiConnected: Boolean, val serverHost: String?,
+) {
+    companion object {
+        private fun str(j: JSONObject, k: String) = if (j.isNull(k)) null else j.getString(k)
+        fun parse(j: JSONObject) = NetState(
+            str(j, "active_link"), str(j, "wifi_state"), str(j, "wifi_error"),
+            j.optBoolean("wifi_connected"), str(j, "server_host"),
+        )
+    }
+}
+
+data class WifiNetwork(val ssid: String, val rssi: Int, val secured: Boolean) {
+    companion object {
+        fun parseList(j: JSONObject): List<WifiNetwork> {
+            val a = j.getJSONArray("networks")
+            return (0 until a.length()).map {
+                a.getJSONObject(it).let { n -> WifiNetwork(n.getString("ssid"), n.getInt("rssi"), n.getBoolean("secured")) }
+            }
+        }
+    }
+}
+
 data class Device(val id: String, val name: String, val lastSeen: Long) {
     companion object {
         fun parseList(j: JSONObject): List<Device> {

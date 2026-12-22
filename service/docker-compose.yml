@@ -43,6 +43,8 @@ services:
       - ADMIN_KEY=${ADMIN_KEY:-}
       # How the app reaches this API, e.g. https://pico.example.com or the Tailscale name
       - PUBLIC_URL=${PUBLIC_URL:-}
+      # This server's LAN address, prefilled in the app's Pico WiFi form
+      - LAN_HOST=${LAN_HOST:-}
       # 1 = also show the pairing QR on the Pico screen (needs the QR firmware)
       - PICO_QR=${PICO_QR:-}
       # Alerts: the monitor jumps to the relevant page when a limit is crossed (0 disables)

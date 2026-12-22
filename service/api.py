@@ -15,6 +15,7 @@ import auth as authmod
 from agent import Agent
 from net_bridge import LinkGroup
 from store import DeviceStore, SettingsStore
+from wifi_state import ScanBusy, ScanError
 
 # The interactive docs are off unless API_DOCS=1 (they list every route to anyone who can reach us)
 _docs = os.getenv("API_DOCS") == "1"
@@ -29,6 +30,7 @@ agent: Optional[Agent] = None
 # WiFi listener settings (initialised in main.py); the token is never returned by any route
 net_token: str = ""
 net_port: Optional[int] = None
+lan_host: str = ""                   # our LAN address, offered to the app as the default for POST /wifi
 # Auth + persistent state (initialised in main.py)
 auth: Optional[authmod.Auth] = None
 pairing = authmod.Pairing()
@@ -119,13 +121,35 @@ def page(req: PageRequest):
 def net():
     """WiFi link state. Never returns the token or WiFi password."""
     link_net = getattr(bridge, "net", None)
+    usb = bool(bridge and getattr(bridge, "serial", bridge).is_connected)
+    wifi_up = bool(link_net and link_net.is_connected)
+    state = agent.wifi.state if agent else None
+    if wifi_up and not usb:
+        state = "online"                    # state lines only arrive over USB
     return {
         "wifi_enabled": net_port is not None,
         "port": net_port,
-        "usb_connected": bool(bridge and getattr(bridge, "serial", bridge).is_connected),
-        "wifi_connected": bool(link_net and link_net.is_connected),
+        "usb_connected": usb,
+        "wifi_connected": wifi_up,
+        "active_link": "usb" if usb else "wifi" if wifi_up else None,
+        "wifi_state": state,
+        "wifi_error": agent.wifi.error if agent and state != "online" else None,
+        "server_host": lan_host or None,
         "pico_status": agent.pico_net if agent else None,
     }
+
+
+@protected.post("/wifi/scan")
+def wifi_scan():
+    """Networks the Pico itself can see (2.4 GHz), strongest first. Takes a few seconds."""
+    if not bridge or not agent:
+        raise HTTPException(503, "Bridge not initialised")
+    try:
+        return {"networks": agent.wifi.scan(bridge.cmd_wifi_scan)}
+    except ScanBusy as e:
+        raise HTTPException(409, str(e))
+    except ScanError as e:
+        raise HTTPException(503, str(e))
 
 
 @protected.post("/wifi")
@@ -136,7 +160,11 @@ def wifi(req: WifiRequest):
     if not net_token or net_port is None:
         raise HTTPException(409, "WiFi is disabled: start the service with PICO_TOKEN set")
     port = req.port or net_port
+    if agent:
+        agent.wifi.expect_connect()
     if not bridge.cmd_wifi_config(req.ssid, req.password, req.host, port, net_token):
+        if agent:
+            agent.wifi.state = None
         raise HTTPException(503, "Failed to send config to Pico (not connected, or bad characters)")
     return {"sent": "WIFICFG", "ssid": req.ssid, "host": req.host, "port": port}
 

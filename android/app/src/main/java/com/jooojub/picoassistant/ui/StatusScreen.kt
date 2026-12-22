@@ -21,7 +21,7 @@ fun StatusScreen(api: PicoApi, url: String, onUnauthorized: () -> Unit, modifier
     val lifecycle = (LocalContext.current as ComponentActivity).lifecycle
     var stats by remember { mutableStateOf<Stats?>(null) }
     var alerts by remember { mutableStateOf<AlertState?>(null) }
-    var picoUp by remember { mutableStateOf(false) }
+    var net by remember { mutableStateOf<NetState?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -30,7 +30,7 @@ fun StatusScreen(api: PicoApi, url: String, onUnauthorized: () -> Unit, modifier
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 try {
-                    stats = api.stats(); alerts = api.alerts(); picoUp = api.health(); error = null
+                    stats = api.stats(); alerts = api.alerts(); net = api.net(); error = null
                 } catch (e: Exception) {
                     if (isUnauthorized(e)) onUnauthorized() else error = describe(e)
                 }
@@ -52,7 +52,10 @@ fun StatusScreen(api: PicoApi, url: String, onUnauthorized: () -> Unit, modifier
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         Section("서버") {
-            Text(if (picoUp) "Pico 연결됨" else "Pico 연결 안 됨")
+            net?.let {
+                Text(describeLink(it))
+                Text(describeWifi(it), style = MaterialTheme.typography.bodySmall)
+            }
             stats?.let { s ->
                 Meter("CPU", s.cpu, "%")
                 Meter("메모리", s.mem, "%")

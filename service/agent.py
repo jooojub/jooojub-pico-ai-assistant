@@ -10,6 +10,7 @@ from typing import Callable, Optional
 
 from alerts import Alert, AlertEngine
 from collector import Collector, Stats
+from wifi_state import WifiState
 
 
 class Agent:
@@ -51,6 +52,7 @@ class Agent:
         self._lock = threading.Lock()
         self._latest: Optional[Stats] = None
         self._was_connected = False
+        self.wifi = WifiState()
         self.pico_net: Optional[str] = None      # last "NET ..." status line from the Pico
 
     # -- lifecycle -----------------------------------------------------
@@ -109,9 +111,13 @@ class Agent:
 
     def handle_pico_message(self, line: str) -> None:
         """Bridge callback. READY means the Pico (re)booted: resync it."""
+        if line.startswith("SCAN "):              # not logged: names of the neighbours' networks
+            self.wifi.on_scan(line[5:])
+            return
         self._log(f"[pico] {line}")
         if line.startswith("NET "):
             self.pico_net = line[4:]
+            self.wifi.on_net(line[4:])
         if line == "READY":
             self._sync_pico()
 
@@ -129,6 +135,7 @@ class Agent:
         stats = self.latest
         if stats is not None:
             self._push(stats)
+        self._bridge.cmd_wifi_status()            # answered with a "NET ..." line on USB
 
     def _show_alert(self, alert: Alert) -> None:
         """Show the alert: worried face, or the monitor page that explains it."""

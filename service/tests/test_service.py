@@ -498,6 +498,52 @@ class ApiAuthTest(unittest.TestCase):
             self.assertEqual(self.c.patch("/settings", json=bad, headers=self.admin).status_code, 422, bad)
 
 
+class WifiStateTest(unittest.TestCase):
+    def make(self):
+        b = RecBridge()
+        return Agent(b, FixedCollector(S()), log=lambda m: self.logged.append(m)), b
+
+    def setUp(self):
+        self.logged = []
+
+    def test_failure_reason_survives_retries_until_online(self):
+        a, _ = self.make()
+        a.wifi.expect_connect()
+        for m in ("joining", "join failed (-3)", "backoff", "join", "joining"):
+            a.handle_pico_message("NET " + m)
+        self.assertEqual((a.wifi.state, a.wifi.error), ("connecting", "bad_password"))
+        a.handle_pico_message("NET online 192.168.0.9")
+        self.assertEqual((a.wifi.state, a.wifi.error), ("online", None))
+
+    def test_specific_reason_is_not_hidden_by_connection_lost(self):
+        a, _ = self.make()
+        a.handle_pico_message("NET auth rejected")
+        a.handle_pico_message("NET connection lost")
+        self.assertEqual(a.wifi.error, "server_auth")
+
+    def test_scan_collects_sorts_and_is_not_logged(self):
+        a, _ = self.make()
+
+        def send():
+            for l in ("SCAN -70 1 my home wifi", "SCAN -40 0 END", "SCAN -80 1 my home wifi",
+                      "SCAN junk", "SCAN END 3"):
+                a.handle_pico_message(l)
+            return True
+        nets = a.wifi.scan(send, timeout=1)
+        self.assertEqual(nets, [{"ssid": "END", "rssi": -40, "secured": False},
+                                {"ssid": "my home wifi", "rssi": -70, "secured": True}])
+        self.assertEqual(self.logged, [])
+        a.handle_pico_message("SCAN END 3")                     # duplicate from the other link
+
+    def test_scan_failures(self):
+        from wifi_state import ScanError
+        a, _ = self.make()
+        for send, text in ((lambda: False, "not connected"), (lambda: True, "did not answer"),
+                           (lambda: a.handle_pico_message("SCAN FAIL") or True, "could not")):
+            with self.assertRaisesRegex(ScanError, text):
+                a.wifi.scan(send, timeout=0.05)
+
+
 class FaceSettingsTest(unittest.TestCase):
     def make(self, **kw):
         b = RecBridge()
@@ -547,7 +593,7 @@ class FaceSettingsTest(unittest.TestCase):
         a._evaluate(S(temp=90))
         b.calls.clear()
         a.handle_pico_message("READY")
-        self.assertEqual(b.calls, [("worry", True)])
+        self.assertEqual(b.calls, [("worry", True), ("wifi_status",)])
 
 
 if __name__ == "__main__":

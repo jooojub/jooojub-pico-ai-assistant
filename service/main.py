@@ -21,6 +21,7 @@ Environment (all optional, flags win):
   WATCH_DOCKER       comma list of container names to watch (needs the docker socket)
   WATCH_SYSTEMD      comma list of systemd units to watch (native run only)
   ADMIN_KEY          master API key (X-API-Key); pairing mints per-device tokens
+  LAN_HOST           this server's LAN address; prefilled in the app's Pico WiFi form
   PUBLIC_URL         address the app uses to reach this API; goes into the pairing QR
   DATA_DIR           where paired devices and app settings are saved (default ./data)
   PICO_QR=1          show the pairing QR on the Pico screen (needs the QR firmware)
@@ -97,6 +98,7 @@ def main() -> None:
     api.auth = authmod.Auth(admin_key, devices)
     api.settings_store = settings_store
     api.public_url = os.getenv("PUBLIC_URL", "")
+    api.lan_host = os.getenv("LAN_HOST", "")
     api.qr_on_pico = os.getenv("PICO_QR") == "1"
     if not admin_key and not devices.list():
         print("[auth] ADMIN_KEY not set and no paired devices: every API route will answer 401 "
