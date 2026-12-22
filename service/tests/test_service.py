@@ -550,6 +550,38 @@ class ScreenTest(unittest.TestCase):
                 self.grab(lines)
 
 
+class RelinkTest(unittest.TestCase):
+    def test_usb_coming_back_resyncs_even_if_wifi_looked_connected(self):
+        class B(RecBridge):
+            fully_connected = True
+            def connect(self): self.fully_connected = True; return True
+        b = B()
+        a = Agent(b, FixedCollector(S()), interval=0.01, reconnect_interval=0.0,
+                  default_theme="gauge", log=lambda m: None)
+        a.start()
+        self.addCleanup(a.stop)
+        def themes(): return b.calls.count(("theme", "gauge"))
+        def wait(n):
+            end = time.monotonic() + 2
+            while themes() < n and time.monotonic() < end: time.sleep(0.01)
+        wait(1)
+        time.sleep(0.05)
+        self.assertEqual(themes(), 1)
+        b.fully_connected = False               # Pico rebooted; is_connected stays True
+        wait(2)
+        self.assertEqual(themes(), 2)
+
+    def test_commands_are_spaced_out(self):
+        class Usb:
+            is_connected = True
+            def __init__(self): self.at = []
+            def send(self, l): self.at.append(time.monotonic()); return True
+        usb = Usb()
+        g = LinkGroup(usb)
+        g.cmd_face("buddy"); g.cmd_theme("gauge")
+        self.assertGreater(usb.at[1] - usb.at[0], 0.1)
+
+
 class WifiStateTest(unittest.TestCase):
     def make(self):
         b = RecBridge()

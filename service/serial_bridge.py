@@ -30,6 +30,7 @@ except ImportError:  # non-POSIX
 
 _IO_ERRORS = (serial.SerialException, OSError, _TermiosError)
 
+MAX_LINE = 4096
 PICO_VID = 0x2E8A  # Raspberry Pi
 
 
@@ -187,19 +188,23 @@ class SerialBridge(CommandMixin):
             pass
 
     def _read_loop(self, ser: serial.Serial) -> None:
+        buf = bytearray()
         while True:
-            try:
-                raw = ser.readline()
+            try:                                   # whole chunks: readline() goes byte by byte
+                buf += ser.read(ser.in_waiting or 1)
             except (*_IO_ERRORS, TypeError):
                 break
             if not ser.is_open:
                 break
-            line = raw.decode(errors="replace").strip()
-            if line and self._on_message:
-                try:
-                    self._on_message(line)
-                except Exception as e:  # never let a handler kill the reader
-                    print(f"[serial] Message handler error: {e}")
+            *lines, rest = buf.split(b"\n")
+            buf = rest[-MAX_LINE:]
+            for raw in lines:
+                line = raw.decode(errors="replace").strip()
+                if line and self._on_message:
+                    try:
+                        self._on_message(line)
+                    except Exception as e:  # never let a handler kill the reader
+                        print(f"[serial] Message handler error: {e}")
         with self._lock:
             if self._serial is ser:
                 print("[serial] Connection lost.")

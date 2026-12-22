@@ -35,7 +35,8 @@ add_executable(main
 )
 
 pico_enable_stdio_usb(main 1)
-pico_enable_stdio_uart(main 1)
+# off: printf would wait for the 115200 baud UART and slow USB down to ~10 KB/s
+pico_enable_stdio_uart(main 0)
 
 pico_add_extra_outputs(main)
 

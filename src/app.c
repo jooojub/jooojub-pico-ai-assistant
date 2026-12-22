@@ -92,8 +92,26 @@ typedef enum {
     CMD_NONE, CMD_TALK, CMD_LOVE, CMD_HAPPY, CMD_IDLE,
     CMD_MODE_EYES, CMD_MODE_MONITOR, CMD_PAGE, CMD_THEME, CMD_FACE, CMD_WORRY
 } PendingCmd;
-static volatile PendingCmd g_pending_cmd = CMD_NONE;
-static char g_pending_arg[256] = {0};
+#define CMD_QUEUE 8
+static struct { PendingCmd cmd; char arg[256]; } g_queue[CMD_QUEUE];
+static int  g_q_head = 0, g_q_len = 0;
+static char g_pending_arg[256] = {0};      /* argument of the command being handled */
+
+static void push_cmd(PendingCmd cmd, const char *arg) {
+    if (g_q_len == CMD_QUEUE) return;
+    int i = (g_q_head + g_q_len++) % CMD_QUEUE;
+    g_queue[i].cmd = cmd;
+    snprintf(g_queue[i].arg, sizeof(g_queue[i].arg), "%s", arg);
+}
+
+static PendingCmd pop_cmd(void) {
+    if (g_q_len == 0) return CMD_NONE;
+    int i = g_q_head;
+    g_q_head = (g_q_head + 1) % CMD_QUEUE;
+    g_q_len--;
+    memcpy(g_pending_arg, g_queue[i].arg, sizeof(g_pending_arg));
+    return g_queue[i].cmd;
+}
 
 /* Monitor data bookkeeping (written by poll_serial, read by main loop) */
 static uint32_t g_last_stats_ms = 0;
@@ -244,7 +262,13 @@ static void draw_shy(void) {
 /* ------------------------------------------------------------------ */
 static void draw_speech_bubble(void) {
     if (face_style() == FACE_BUDDY)         /* light background: give the bubble an outline */
+    {
+        for (int i = 0; i <= BUBBLE_ARROW_H; i++) {
+            int w = i * BUBBLE_ARROW_HW / BUBBLE_ARROW_H + 2, y = BUBBLE_Y1 - BUBBLE_ARROW_H + i - 2;
+            Paint_DrawLine(BUBBLE_ARROW_CX - w, y, BUBBLE_ARROW_CX + w, y, BLACK, DOT_PIXEL_1X1, LINE_STYLE_SOLID);
+        }
         draw_rounded_rect_filled(BUBBLE_X1 - 2, BUBBLE_Y1 - 2, BUBBLE_X2 + 2, BUBBLE_Y2 + 2, BUBBLE_R + 2, BLACK);
+    }
     /* Arrow: filled triangle pointing up at BUBBLE_ARROW_CX */
     for (int i = 0; i <= BUBBLE_ARROW_H; i++) {
         int w = i * BUBBLE_ARROW_HW / BUBBLE_ARROW_H;
@@ -374,31 +398,25 @@ static bool shot_line_net(const char *line) { return net_send_wait(line, 2000); 
 
 static void handle_line(char *buf) {
     if (strncmp(buf, "TALK ", 5) == 0) {
-        strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
-        g_pending_cmd = CMD_TALK;
+        push_cmd(CMD_TALK, buf + 5);
     } else if (strcmp(buf, "LOVE") == 0) {
-        g_pending_cmd = CMD_LOVE;
+        push_cmd(CMD_LOVE, "");
     } else if (strncmp(buf, "HAPPY ", 6) == 0) {
-        strncpy(g_pending_arg, buf + 6, sizeof(g_pending_arg) - 1);
-        g_pending_cmd = CMD_HAPPY;
+        push_cmd(CMD_HAPPY, buf + 6);
     } else if (strcmp(buf, "IDLE") == 0) {
-        g_pending_cmd = CMD_IDLE;
+        push_cmd(CMD_IDLE, "");
     } else if (strcmp(buf, "MODE EYES") == 0) {
-        g_pending_cmd = CMD_MODE_EYES;
+        push_cmd(CMD_MODE_EYES, "");
     } else if (strcmp(buf, "MODE MONITOR") == 0) {
-        g_pending_cmd = CMD_MODE_MONITOR;
+        push_cmd(CMD_MODE_MONITOR, "");
     } else if (strncmp(buf, "PAGE ", 5) == 0) {
-        strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
-        g_pending_cmd = CMD_PAGE;
+        push_cmd(CMD_PAGE, buf + 5);
     } else if (strncmp(buf, "THEME ", 6) == 0) {
-        strncpy(g_pending_arg, buf + 6, sizeof(g_pending_arg) - 1);
-        g_pending_cmd = CMD_THEME;
+        push_cmd(CMD_THEME, buf + 6);
     } else if (strncmp(buf, "FACE ", 5) == 0) {
-        strncpy(g_pending_arg, buf + 5, sizeof(g_pending_arg) - 1);
-        g_pending_cmd = CMD_FACE;
+        push_cmd(CMD_FACE, buf + 5);
     } else if (strncmp(buf, "WORRY ", 6) == 0) {
-        strncpy(g_pending_arg, buf + 6, sizeof(g_pending_arg) - 1);
-        g_pending_cmd = CMD_WORRY;
+        push_cmd(CMD_WORRY, buf + 6);
     } else if (strncmp(buf, "STATS ", 6) == 0) {
         MonStats st;
         unsigned up = 0;
@@ -629,7 +647,7 @@ void app_run(void) {
             int h_text_w = (int)strlen(g_happy_text) * (int)Font16.Width;
             int h_vis_w  = BUBBLE_X2 - BUBBLE_X1 - 10;
             if (h_text_w > h_vis_w) {
-                happy_scroll_off += 4;
+                happy_scroll_off += 2;
                 if (happy_scroll_off >= h_text_w) {
                     state = STATE_IDLE;
                     happy_scroll_off = 0;
@@ -658,9 +676,8 @@ void app_run(void) {
             g_shot_req = SHOT_NO;
             shot_send(g_img, LCD_1IN3_WIDTH, LCD_1IN3_HEIGHT, out);
         }
-        if (g_pending_cmd != CMD_NONE) {
-            PendingCmd cmd = g_pending_cmd;
-            g_pending_cmd = CMD_NONE;
+        PendingCmd cmd;
+        while ((cmd = pop_cmd()) != CMD_NONE) {
 
             if (cmd == CMD_MODE_MONITOR) {
                 mode = MODE_MONITOR;

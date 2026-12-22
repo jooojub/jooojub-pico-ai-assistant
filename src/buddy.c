@@ -4,6 +4,7 @@
 
 #define W 240
 #define H 240
+#define SLIDE  14                   /* frames the clover pose needs to come in */
 #define NECK_Y 100                  /* rows above belong to the head */
 
 #define INK    C565(0x08080B)
@@ -61,10 +62,10 @@ static void blush(float dy) {
 void buddy_draw(FaceExpr ex, int heart_on, void (*heart)(int, int, gcol_t)) {
     if (ex == EXPR_HAPPY) {
         /* slides in from the left, then sways a little */
-        int left = 24 - s_peek, dx;
-        if (left > 0) { dx = -(150 * left * left) / (24 * 24); }
-        else          { int t = (s_peek - 24) % 48; dx = -(t < 24 ? t : 48 - t) / 4; }
-        s_peek = s_peek < 24 + 47 ? s_peek + 1 : 24;
+        int left = SLIDE - s_peek, dx;
+        if (left > 0) { dx = -(150 * left * left) / (SLIDE * SLIDE); }
+        else          { int t = (s_peek - SLIDE) % 48; dx = -(t < 24 ? t : 48 - t) / 4; }
+        s_peek = s_peek < SLIDE + 47 ? s_peek + 1 : SLIDE;
         blit(buddy_peek_px, buddy_peek_pal, dx, 0, 0);
         return;
     }

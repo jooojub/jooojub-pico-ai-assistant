@@ -15,6 +15,7 @@ the port on a trusted LAN.
 import hmac
 import socket
 import threading
+import time
 from typing import Callable, Optional
 
 from serial_bridge import CommandMixin
@@ -188,6 +189,10 @@ class NetBridge(CommandMixin):
         self._close(conn)
 
 
+# Older firmware keeps only the last command that arrives within one pass of its main loop.
+COMMAND_GAP = 0.12
+
+
 class LinkGroup(CommandMixin):
     """USB serial and/or WiFi behind one interface.
 
@@ -198,6 +203,8 @@ class LinkGroup(CommandMixin):
     def __init__(self, serial_link, net_link=None):
         self.serial = serial_link
         self.net = net_link
+        self._pace = threading.Lock()
+        self._last_command = 0.0
 
     def set_message_handler(self, handler: Callable[[str], None]) -> None:
         self.serial.set_message_handler(handler)
@@ -230,6 +237,16 @@ class LinkGroup(CommandMixin):
             self.net.disconnect()
 
     def send(self, command: str) -> bool:
+        if command.startswith("STATS "):
+            return self._send(command)
+        with self._pace:
+            wait = self._last_command + COMMAND_GAP - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            self._last_command = time.monotonic()
+            return self._send(command)
+
+    def _send(self, command: str) -> bool:
         if self.serial.send(command):
             return True
         return bool(self.net and self.net.send(command))

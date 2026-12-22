@@ -203,6 +203,7 @@ class Agent:
         last_attempt = 0.0
         while not self._stop.is_set():
             connected = self._bridge.is_connected
+            relinked = False
             if self._was_connected and not connected:
                 self._log("[agent] Pico disconnected")
                 self._was_connected = False
@@ -212,8 +213,11 @@ class Agent:
                 if now - last_attempt >= self._reconnect_interval:
                     last_attempt = now
                     self._bridge.connect()
+                    # USB came (back) up: the Pico has usually rebooted, even when a
+                    # stale WiFi connection makes it look connected all along.
+                    relinked = getattr(self._bridge, "fully_connected", False)
             connected = self._bridge.is_connected
-            if connected and not self._was_connected:
+            if connected and (relinked or not self._was_connected):
                 self._was_connected = True
                 self._log("[agent] Pico connected")
                 self._sync_pico()
