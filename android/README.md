@@ -28,5 +28,20 @@ cd android
 ./gradlew installDebug                                # to a connected phone
 ```
 
+## Release
+
+GitHub → **Actions** → *Build & attach release APK* → **Run workflow** runs the unit
+tests, builds a signed APK and publishes it as a new release. Leave the version empty to
+take the next one (the first is `v0.1.0`). Publishing a release by hand also works: the
+APK is built from it and attached to it.
+
+It needs these repository secrets (Settings → Secrets and variables → Actions):
+`RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and optionally
+`RELEASE_KEY_PASSWORD` (when it differs from the keystore password) and
+`RELEASE_KEY_SHA256` (the build fails if the signing key is a different one).
+
+A phone with a debug build must uninstall it once before the first release APK: the
+signing keys differ. It then has to be paired again.
+
 The QR scanner is Google Play services' code scanner (no camera permission needed),
 so the phone needs Google Play services.

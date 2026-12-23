@@ -13,8 +13,9 @@ android {
         applicationId = "com.jooojub.picoassistant"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1"
+        // CI passes these: versionCode = minutes since 2026-01-01, versionName = release tag without the "v".
+        versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("appVersionName") as String?) ?: "0.1.0-dev"
     }
 
     buildTypes {
